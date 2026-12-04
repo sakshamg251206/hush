@@ -55,6 +55,56 @@ Discovery (§9.2) then reads the building's `hush.flats` record rather than enum
 **e) Library:** viem directly against the resolver ABI. `@ensdomains/ensjs` >= 5.2.5 has
 `@ensdomains/ensjs/wallet/v2` `setRecords` if raw ABI calls get tedious. Reads (`getEnsText`) unchanged in viem.
 
+### CONFIRMED ON SEPOLIA 2026-12-05 (`pnpm setup:ens`, ran twice, idempotent)
+
+Building **`hush-skyline.eth`** registered (first choice, was available). Resolver proxy
+`0x6488D41D19490EEf18C3473D32c679F16b0bc5Be`. All 5 flats (402, 302, 301, 502, 201) have their full
+§4.1 record set. All 10 addresses in §1 still current; `ROLE_SET_TEXT = 1<<4` and admin `= role<<128`
+confirmed; the commit-reveal flow and argument order are exactly as §1a describes.
+
+**The ENS track's money shot works:** agent `0x3BAAE535CA4c2B5b47Db42f29b968e2bA933c3B4` wrote
+`402.hush-skyline.eth`'s `hush.rep` **with its own key** (tx
+`0xe3faba7bb828f36e2e322dc22a6475f26e093bb7f5c49374b6c074800625d7c8`, 59,284 gas). Read back
+independently: 402 is `{"deals":1,"kept":1,"violations":0}` while every other flat still reads
+`{0,0,0}`. The building's `hush.topic` resolves to `0.0.11733955`, the Hedera topic — the two chains
+are already wired through ENS. Spent 0.001 of 0.05 ETH, nearly all of it a deliberate float to the
+agent wallets; Sepolia base fee is ~0.0000001 gwei, so gas never constrained anything.
+
+### §1c and §1d were mutually exclusive — RESOLVED, with a disclosed hole
+
+A name has exactly **one** resolver. §1c asked for a resolver proxy *per flat*; §1d makes flats
+wildcard records under *one* registered name. Both cannot hold. This is structural, not a gas
+problem. **Shipped:** one resolver for the building, with each agent's grant narrowed to the single
+setter+key `setText(…, "hush.rep")`.
+
+**Residual hole:** agent 402 could write *another* flat's `hush.rep`. It cannot touch any price,
+quiet hour, payout address or agent key — reputation only. Disclose in README §13. Closing it
+properly is §1d's stated upgrade path: UserRegistry + `setSubregistry` + per-flat `setResolver`.
+
+### Corrections to §1a/§1b (each cost real debugging time)
+- **`getResolver` takes a label string, not a namehash.** `getResolver("hush-skyline")` works;
+  namehash, labelhash and tokenId all **revert**. Each v2 registry knows only its direct children,
+  so the ENSv1 instinct is wrong.
+- **`getRegisterPrice` returns `(uint256 base, uint256 premium)`** — two values, not one.
+- **`MIN_REGISTER_DURATION = 2419200 s` (28 days)** — you cannot register for less. Also
+  `MIN_COMMITMENT_AGE = 60 s`, `MAX_COMMITMENT_AGE = 86400 s`. A 5+ char name costs 8.000021
+  MockUSDC/yr, and MockUSDC's `mint` is open, so registration costs only gas.
+- **viem 2.58 does not export `packetToBytes`** (neither `viem` nor `viem/utils`; it is internal), so
+  §1b's instruction cannot be followed as written. `packages/ens/src/records.ts` has a 12-line
+  `dnsEncode` instead, which additionally **throws** on a >255-byte label where viem's silently
+  substitutes a labelhash — i.e. writes records to a different name than you asked for.
+- **Agent keys need their own Sepolia ETH.** Nowhere in the spec, and the failure is
+  `insufficient funds for gas * price + value: have 0`, which reads exactly like a permissions
+  failure. `setup-ens.ts` funds each agent before granting.
+- The deployments page lists the legacy ENSv1 UniversalResolver at the **same** address as the v2
+  `UpgradableUniversalResolverProxy` (`0xeEeE…EeEe`). Not a typo — the proxy was repointed. Don't
+  "fix" it.
+
+### `hush.flats` encoding — PINNED
+Comma-separated **bare labels**: `"402,302,301,502,201"`. De-duplicated on read and validated as ENS
+labels, so a dot in a label is rejected and a tampered record cannot point the host agent at a name
+outside the building.
+
 ## 2. Uniswap — **v4 on Sepolia**, no v3 fallback
 
 v4 is deployed on Ethereum Sepolia (11155111). v3 is *not* documented on Sepolia at all, so v4 is

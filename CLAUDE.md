@@ -125,7 +125,7 @@ Use namespaced keys. Values are strings; JSON where noted.
 | `hush.rep` | `{"deals":7,"kept":7,"violations":0}` | Updated by the agent after each settlement |
 | `description`, `avatar` | — | Standard records for a human-friendly profile |
 
-Building name (`skyline.eth`) records: `hush.topic` (HCS topic ID), `hush.rules` (building defaults: max dB, hard curfew), `hush.flats` (list of subnames — also discoverable by enumerating subnames).
+Building name records (live: **`hush-skyline.eth`**): `hush.topic` (HCS topic ID), `hush.rules` (building defaults: max dB, hard curfew), `hush.flats` = comma-separated **bare labels**, e.g. `"402,302,301,502,201"`, validated as ENS labels on read so a tampered record cannot point an agent outside the building.
 
 **Delegation (decided — see `docs/DECISIONS.md` §1c):** ENSv2 has no `setApprovalForAll` for records. Each flat gets its **own Permissioned Resolver proxy** (deployed via VerifiableFactory), and the agent address is granted write access with `grantSetterRoles(abiEncode(setText('0x','hush.rep','')), agentAddr)`, or `grantRootRoles(ROLE_SET_TEXT = 1<<4, agentAddr)` for all records. `grantRoles()` always reverts. The demo must show the agent updating `hush.rep` with its own key.
 
@@ -233,8 +233,8 @@ Today is Fri Dec 4 (IST). **Confirm the exact submission deadline in the ETHGlob
 - [x] `packages/protocol` schemas + canonical JSON + sign/verify + 7 tests
 
 **Day 2 — Sun Dec 6: identity & bus**
-- [ ] `setup-ens.ts`: building + 5 flat subnames + records + agent delegation
-- [ ] Agent can update its own `hush.rep` with its key (screenshot it)
+- [x] `setup-ens.ts`: **`hush-skyline.eth`** + 5 flats + records + agent delegation (idempotent, ran twice)
+- [x] Agent updates its own `hush.rep` with its own key — tx `0xe3faba7b…25d7c8`, read back and confirmed
 - [ ] `agentd`: HCS publish/subscribe via Mirror Node; message signature checks
 - [ ] Discovery: host agent lists neighbours from ENS only
 
@@ -291,3 +291,5 @@ Today is Fri Dec 4 (IST). **Confirm the exact submission deadline in the ETHGlob
 - The cross-chain payout leg relies on the HUSH treasury.
 - Escrow uses a 2-of-3 threshold key including HUSH and a building admin.
 - Owner context stays private on the agent host; only prices and shareable reasons are published.
+- **All flats share one ENS resolver**, because a name has exactly one resolver and flats are wildcard records under the building name. Each agent's grant is narrowed to `setText(…, "hush.rep")`, so an agent can write *another* flat's reputation but cannot touch any price, quiet hour, payout address or agent key. Closing it means tokenised subnames (UserRegistry + per-flat resolver). See `docs/DECISIONS.md` §1.
+- **hUSDC's price in the Uniswap pool is arbitrary** (1 ETH = 1,000,000 hUSDC) because hUSDC is our own faucet token. It keeps a thin test pool deep enough to fill a demo payout inside the 1% slippage bound.
