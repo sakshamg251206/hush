@@ -237,7 +237,34 @@ that executed unattended), ENSv2 (`hush-skyline.eth`, 5 flats, agent-key record 
 **The product does not exist yet.** Everything above is plumbing that works. What remains is the part
 judges actually see.
 
-### Priority order — if time runs out, it runs out from the bottom
+### Status at 03:30 IST Dec 5 — 1 through 4 are done
+
+- [x] **1. `demo-run.ts`** — passes end to end on the live testnets, three runs in a row, every
+      transaction linked. Fixing it found two real bugs: ENS `hush.floor` is whole USDC while every
+      money path is minor units, and a party window derived from wall-clock now falls outside every
+      flat's quiet hours so all five agents correctly quote zero.
+- [x] **2. `settle/`** — escrow, scheduled payout, and `ScheduleDeleteTransaction` before expiry
+      followed by a replacement schedule with the bond redistributed pro rata. The one unproven
+      Hedera behaviour; it works, so no design change.
+- [x] **3. Web UI** — `apps/web`, `node:http` + one static page, no framework and no build step. It
+      owns no state: it replays the building topic from HCS on boot (§4.3) and polls after, so it can
+      show a deal it never saw happen. Two defects found and fixed after committing it: it was serving
+      an empty `:memory:` cache, and it built the feed with `innerHTML` from a `from` field that
+      arrives off a topic with no submit key.
+- [x] **4a. README** — judge-facing, with a "what we are not claiming" section.
+- [x] **4b. `docs/VIDEO.md`** — shot list, narration, tab order, and the disclosures to volunteer.
+- [ ] **4c. Record the video and submit.** The only thing left that cannot be recovered. Nothing
+      new after 05:00.
+- [x] **5. `docs/TRACKS.md`** — written from our side (requirement → what we do → on-chain evidence).
+      The verbatim prize text is still missing: the prizes page 403s every non-browser client, so
+      three `TODO(prize text)` blocks need a logged-in browser.
+
+**Still owed by me, not by the code:** add Anthropic credit. Every price in all three runs came from
+the §5.1 deterministic fallback because the account has no balance. The demo prints the source of
+each decision and warns when none came from the API, so this is visible rather than hidden — but the
+"agents price their owner's situation" claim is much weaker when a formula did it.
+
+### Original priority order — kept for the record
 
 1. **`demo-run.ts` end to end, headless.** REQUEST → quotes → counter → accept → escrow → scheduled
    settlement → simulated violation → recompute → payout (one leg via Uniswap) → `hush.rep` updated.
