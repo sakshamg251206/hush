@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
-import { canonical, sign, verify } from "./sign.js";
+import { canonical, sign, verify, MAX_SKEW_MS } from "./sign.js";
 import type { Unsigned } from "./messages.js";
 
 const pk = generatePrivateKey();
 const agent = privateKeyToAccount(pk).address;
+const NOW_ISO = "2026-12-05T16:30:00.000Z";
+const NOW = Date.parse(NOW_ISO);
 
 const quote = (): Unsigned => ({
   v: 1,
@@ -12,7 +14,7 @@ const quote = (): Unsigned => ({
   dealId: "deal-1",
   from: "402.skyline.eth",
   to: "302.skyline.eth",
-  ts: "2026-12-05T16:30:00.000Z",
+  ts: NOW_ISO,
   body: { price: 150_000_000, currency: "USDC", reason: "early start tomorrow" },
 });
 
@@ -28,26 +30,49 @@ describe("canonical", () => {
 
 describe("verify", () => {
   it("accepts a message signed by the expected agent", async () => {
-    const res = await verify(await sign(quote(), pk), agent);
+    const res = await verify(await sign(quote(), pk), agent, NOW);
     expect(res.ok).toBe(true);
   });
 
   it("rejects a signature from another key", async () => {
-    const res = await verify(await sign(quote(), generatePrivateKey()), agent);
+    const res = await verify(await sign(quote(), generatePrivateKey()), agent, NOW);
     expect(res).toMatchObject({ ok: false });
     expect(res.ok === false && res.error).toContain("signature");
   });
 
   it("rejects a tampered price even though the signature is well-formed", async () => {
     const signed = await sign(quote(), pk);
-    const res = await verify({ ...signed, body: { ...signed.body, price: 1 } }, agent);
+    const res = await verify({ ...signed, body: { ...signed.body, price: 1 } }, agent, NOW);
     expect(res.ok).toBe(false);
   });
 
   it("rejects unsigned and unknown-type messages", async () => {
     const { sig, ...unsigned } = await sign(quote(), pk);
-    expect((await verify(unsigned, agent)).ok).toBe(false);
-    expect((await verify({ ...(await sign(quote(), pk)), type: "NONSENSE" }, agent)).ok).toBe(false);
+    expect((await verify(unsigned, agent, NOW)).ok).toBe(false);
+    expect((await verify({ ...(await sign(quote(), pk)), type: "NONSENSE" }, agent, NOW)).ok).toBe(false);
+  });
+
+  it("rejects a stale message, so a replay off the public topic dies", async () => {
+    const signed = await sign(quote(), pk);
+    const res = await verify(signed, agent, NOW + MAX_SKEW_MS + 1_000);
+    expect(res.ok).toBe(false);
+    expect(res.ok === false && res.error).toContain("freshness");
+    expect((await verify(signed, agent, NOW + MAX_SKEW_MS - 1_000)).ok).toBe(true);
+  });
+
+  it("rejects a future-dated message too", async () => {
+    expect((await verify(await sign(quote(), pk), agent, NOW - MAX_SKEW_MS - 1_000)).ok).toBe(false);
+  });
+
+  it("requires `to` on a directed message but not on a broadcast", async () => {
+    const { to, ...noTo } = quote();
+    await expect(sign(noTo as Unsigned, pk)).rejects.toThrow();
+    const request: Unsigned = {
+      ...noTo,
+      type: "REQUEST",
+      body: { start: "2026-12-05T22:00:00.000Z", end: "2026-12-06T01:00:00.000Z", maxDb: 85, kind: "party" },
+    } as Unsigned;
+    expect((await verify(await sign(request, pk), agent, NOW)).ok).toBe(true);
   });
 
   it("rejects a REQUEST whose window ends before it starts", async () => {

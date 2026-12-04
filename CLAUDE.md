@@ -132,7 +132,7 @@ Building name (`skyline.eth`) records: `hush.topic` (HCS topic ID), `hush.rules`
 **Flat subnames (decided — `docs/DECISIONS.md` §1d):** subnames are **resolver records** (ENSIP-10 wildcard) under one registered building name, not tokenised subnames. Record setters take a DNS-encoded name (`toHex(packetToBytes(normalize(name)))`), not a namehash; batch with `multicall(bytes[])`.
 
 ### 4.2 Bus messages (HCS topic per building) — `packages/protocol`
-All messages: `{ v:1, type, dealId, from, to?, ts, body, sig }`. `from` is an ENS name; `sig` is the agent's EVM signature over the canonical JSON (verify against `hush.agent`). Reject unsigned or mismatched messages.
+All messages: `{ v:1, type, dealId, from, to?, ts, body, sig }`. `from` is an ENS name; `sig` is the agent's EVM signature over the canonical JSON (verify against `hush.agent`). Reject unsigned or mismatched messages. **Anti-replay:** `to` is required on the directed types (`QUOTE`/`COUNTER`/`ACCEPT`/`DECLINE`) and the recipient checks it against its own name; `verify` rejects any `ts` more than 5 minutes from now; and `bus/` drops a message whose `sig` it has already stored (HCS is public and append-only, so a valid old message can always be re-submitted).
 
 | type | from → to | body |
 |---|---|---|

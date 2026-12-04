@@ -23,15 +23,30 @@ export async function sign(msg: Unsigned, agentPrivateKey: Hex): Promise<Message
 
 export type Verified = { ok: true; msg: Message } | { ok: false; error: string };
 
+/** A signed message stays valid forever, so a stale one is a replay. */
+export const MAX_SKEW_MS = 5 * 60_000;
+
 /**
  * Parse + authenticate one bus message. `expectedAgent` is the `hush.agent`
  * record resolved from ENS for `msg.from` — a message signed by anyone else is
  * dropped, which is what stops a flat from quoting on its neighbour's behalf.
+ *
+ * `now` is injectable for tests. Freshness is checked here; **de-duplication is
+ * the bus's job** — HCS is a public append-only topic, so anyone can re-submit a
+ * valid old message verbatim and it arrives with a fresh sequence number. The
+ * bus drops a message whose `sig` it has already stored.
  */
-export async function verify(raw: unknown, expectedAgent: string): Promise<Verified> {
+export async function verify(
+  raw: unknown,
+  expectedAgent: string,
+  now: number = Date.now(),
+): Promise<Verified> {
   const parsed = Message.safeParse(raw);
   if (!parsed.success) return { ok: false, error: `schema: ${parsed.error.issues[0]?.message ?? "invalid"}` };
   const msg = parsed.data as Message;
+  const skew = now - Date.parse(msg.ts);
+  if (Math.abs(skew) > MAX_SKEW_MS)
+    return { ok: false, error: `freshness: ts is ${Math.round(skew / 1000)}s off` };
   const { sig, ...unsigned } = msg;
   let signer: string;
   try {

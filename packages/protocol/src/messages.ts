@@ -105,11 +105,25 @@ const envelope = {
   sig: z.string().regex(/^0x[0-9a-fA-F]{130}$/),
 };
 
+/**
+ * Negotiation messages are addressed to one peer. Requiring `to` means a quote
+ * cannot be lifted off the public topic and replayed as if it were addressed to
+ * a different host — the recipient checks `to` against its own name.
+ */
+const directed = new Set<MessageType>(["QUOTE", "COUNTER", "ACCEPT", "DECLINE"]);
+
 /** One zod schema per message type, each with its own literal `type`. */
 export const Message = z.discriminatedUnion(
   "type",
   Object.entries(bodies).map(([type, body]) =>
-    z.object({ ...envelope, type: z.literal(type), body }).strict(),
+    z
+      .object({
+        ...envelope,
+        to: directed.has(type as MessageType) ? EnsName : EnsName.optional(),
+        type: z.literal(type),
+        body,
+      })
+      .strict(),
   ) as unknown as [z.ZodObject<never>, ...z.ZodObject<never>[]],
 );
 
