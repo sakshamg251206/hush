@@ -45,10 +45,23 @@ else {
 need("HEDERA_OPERATOR_KEY");
 
 // --- Anthropic ---
+// Ask the API rather than guess from the prefix: Console issues several key
+// shapes (sk-ant-api…, sk-ant-usr…) and they all authenticate the same way.
+// Only the server knows whether this key works and has credit.
 const anthropic = need("ANTHROPIC_API_KEY");
-anthropic.startsWith("sk-ant-api")
-  ? pass("ANTHROPIC_API_KEY looks like an API key")
-  : fail(`ANTHROPIC_API_KEY starts "${anthropic.slice(0, 11)}…" — the Messages API needs a key from console.anthropic.com (sk-ant-api…), not a claude.ai token`);
+if (!anthropic.startsWith("sk-ant-")) fail("ANTHROPIC_API_KEY does not start sk-ant-");
+else {
+  const res = await fetch("https://api.anthropic.com/v1/models?limit=1", {
+    headers: { "x-api-key": anthropic, "anthropic-version": "2023-06-01" },
+  });
+  if (res.ok) {
+    const { data } = (await res.json()) as { data: { id: string }[] };
+    pass(`ANTHROPIC_API_KEY works — /v1/models returned ${data[0]?.id ?? "no models"}`);
+  } else {
+    const detail = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message;
+    fail(`ANTHROPIC_API_KEY rejected: HTTP ${res.status}${detail ? ` — ${detail}` : ""}`);
+  }
+}
 
 console.log(results.join("\n"));
 process.exit(failed ? 1 : 0);
