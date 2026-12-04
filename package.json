@@ -9,7 +9,10 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check-env": "tsx scripts/check-env.ts"
+    "check-env": "tsx scripts/check-env.ts",
+    "setup:hedera": "tsx scripts/setup-hedera.ts",
+    "setup:ens": "tsx scripts/setup-ens.ts",
+    "setup:uniswap": "tsx scripts/setup-uniswap.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
@@ -23,5 +26,8 @@
     "onlyBuiltDependencies": [
       "esbuild"
     ]
+  },
+  "dependencies": {
+    "@hush/hedera": "workspace:*"
   }
 }

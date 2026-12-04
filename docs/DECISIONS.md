@@ -70,10 +70,69 @@ Source: https://developers.uniswap.org/docs/protocols/v4/deployments (deployment
 | StateView | `0xE1Dd9c3fA50EDB962E442f60DfBc432e24537E4C` |
 | Permit2 | `0x000000000022D473030F116dDEE9F6B43aC78BA3` |
 
-Plan: `setup-uniswap.ts` deploys our own `hUSDC-sepolia` ERC20, initialises a hUSDC/ETH v4 pool
-(no hook, 0x0) via PoolManager, seeds liquidity via PositionManager, and checks liquidity with StateView
-before every demo run. Swaps go through Universal Router with Permit2. Not relying on a stranger's
-Sepolia USDC pool having liquidity on demo day.
+### CONFIRMED ON SEPOLIA 2026-12-05 (read-only; treasury was unfunded)
+
+All six addresses above have code (PoolManager 24009 bytes, UniversalRouter 24380, V4Quoter 6118,
+StateView 3531, PositionManager 23877, Permit2 9152). StateView's `getLiquidity`/`getSlot0` answer
+correctly; V4Quoter's ABI is confirmed live. Nothing in §2 was wrong.
+
+**The finding that would have cost us demo day.** The deployed Sepolia Universal Router (2.1.2)
+requires a **six-field** `IV4Router.ExactInputSingleParams` including `minHopPriceX36` — but
+`@uniswap/v4-sdk@2.4.7` *defaults to the five-field V2.0 struct*, as does nearly every tutorial.
+Reproduced twice, independently, with `eth_call` against `0x7E4f…43f3` using an ERC20/ERC20 key:
+
+| encoding | revert |
+|---|---|
+| 5-field | `0x` (empty — decode failed) |
+| 6-field | `0x486aa307` = `PoolNotInitialized()` (decoded, reached PoolManager) |
+
+With **native ETH as `currency0` both layouts appear to work**, because the word the decoder reads
+as an offset is zero and a five-field encoding accidentally self-aligns. That false positive is why
+the check must use two ERC20s. There is a regression test pinning the six-field layout and a comment
+telling the next reader not to "simplify" the field away. See `FEEDBACK.md` §2–3.
+
+**Therefore: hand-rolled with viem, not the Uniswap SDKs.** The SDK's default encoder is wrong for
+this deployment, `universal-router-sdk` drags ethers-v5 + JSBI into a `verbatimModuleSyntax` /
+NodeNext / `exactOptionalPropertyTypes` repo, and viem was already a dependency.
+
+Other things only the source says: `quoteExactInputSingle` is **nonpayable and revert-based**, so it
+must be simulated, not `readContract`-ed; `minHopPriceX36 = 0` disables the per-hop price check (our
+bound is `amountOutMinimum`); `currency0 < currency1` is the caller's job, and comparing **EIP-55
+checksummed** strings orders them wrongly because ASCII puts uppercase below lowercase.
+
+### Two deviations from CLAUDE.md §9.3, approved 2026-12-05
+
+1. **No bespoke hUSDC on Sepolia.** We reuse ENS's **MockUSDC**
+   `0x240b0316df57887dbbe58b586508b19e633a14aa` — verified live: symbol `USDC`, **6 decimals**, open
+   `mint(address,uint256)`. Deploying our own would mean adding a Solidity toolchain (the repo has
+   none) and deploy gas, to obtain a token with identical properties; this way one faucet token
+   serves both the ENS registration fee and the Uniswap leg. `HUSH_SEPOLIA_USDC` in `.env`
+   overrides it, and the script re-verifies decimals and the open mint before trusting it.
+2. **Pool price is 1 ETH = 1,000,000 hUSDC**, not a realistic ~3,000. hUSDC is our own faucet token,
+   so its peg is arbitrary, and pricing ETH expensively is what keeps the demo affordable: a 500
+   hUSDC payout then costs ~0.0005 ETH, so a thin full-range position fills it inside the 1% bound.
+   At 3,000 the same depth would need ~100× more faucet ETH. **Disclose in the README** alongside
+   the other simplifications. Both this and `SEED_ETH` are documented knobs at the top of the script,
+   and after seeding it quotes a 500 hUSDC payout and warns if price impact exceeds the bound.
+
+### Pool parameters and cost
+Fee **3000 (0.30%) / tickSpacing 60**, hookless, liquidity full-range (`±887220`, the widest
+multiple of 60 inside v4's `±887272`) so the position cannot fall out of range mid-demo.
+`swapTo` pays the neighbour directly: `SWAP_EXACT_IN_SINGLE → SETTLE_ALL → TAKE(currencyOut,
+recipient, OPEN_DELTA)` — one tx, and the payout never rests in the treasury.
+
+**Treasury needs 0.1 Sepolia ETH**: 0.02 into the pool as liquidity (recoverable — it is a position
+the treasury owns, not a fee), ~770k gas for setup, ~220k per payout swap. At Sepolia's current
+83 wei gas price the gas is nil; at 5 gwei it is ~0.0039 ETH setup and ~0.0011 per swap. The script
+refuses to start below 1.5× the requirement, because a half-finished setup leaves an initialised
+pool with no liquidity — which looks healthy right up until the demo swap reverts.
+
+### Untested write path (Day 4)
+`initializePool`, `mintPosition`, `ensureAllowance` and `swapTo` are code-reviewed and typechecked
+but **unrun** — the treasury had 0 ETH. The biggest untested surface is
+`PositionManager.modifyLiquidities` (the `MINT_POSITION`/`SETTLE_PAIR`/`SWEEP` encoding), taken from
+current v4-periphery source but not confirmed against the deployed contract the way the router was.
+**Expect to debug it once, on the first funded run.**
 
 ## 3. Hedera — long-term scheduled transactions: **yes, use them**
 
