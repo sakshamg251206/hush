@@ -55,23 +55,34 @@ export function createBus(deps: BusDeps) {
    *    rejected until a restart, and the stale value would be the only thing
    *    saying so.
    */
-  const agents = new Map<string, string | null>();
+  type CacheEntry = { address: string | null; at: number };
+  const agents = new Map<string, CacheEntry>();
   /** Last time a signature failure made us re-read ENS for this flat. */
   const refreshed = new Map<string, number>();
   const REFRESH_COOLDOWN_MS = 30_000;
+  /**
+   * A "no such flat" answer expires; a positive one does not. Flats are added to
+   * a building by registering ENS records, so a negative cached forever would
+   * keep a newly-registered neighbour unknown until the process restarted.
+   * Positive entries are corrected by the signature-failure path below instead.
+   */
+  const NEGATIVE_TTL_MS = 60_000;
 
-  const agentOf = async (name: string, refresh = false): Promise<string | null> => {
-    if (!refresh && agents.has(name)) return agents.get(name) ?? null;
+  const fresh = (e: CacheEntry, at: number): boolean =>
+    e.address !== null || at - e.at < NEGATIVE_TTL_MS;
+
+  const agentOf = async (name: string, at: number, refresh = false): Promise<string | null> => {
+    const hit = agents.get(name);
+    if (!refresh && hit !== undefined && fresh(hit, at)) return hit.address;
     let resolved: string | null;
     try {
       resolved = await deps.agentOf(name);
     } catch {
-      // A thrown lookup is "we do not know", not "no such flat": leave the cache
-      // alone so one flaky RPC read cannot ban an honest flat, and do not cache
-      // the failure either.
-      return agents.get(name) ?? null;
+      // A thrown lookup is "we do not know", not "no such flat": keep whatever we
+      // had so one flaky RPC read cannot ban an honest flat, and cache nothing.
+      return hit?.address ?? null;
     }
-    agents.set(name, resolved); // includes a definitive null: not registered here
+    agents.set(name, { address: resolved, at });
     return resolved;
   };
 
@@ -82,9 +93,7 @@ export function createBus(deps: BusDeps) {
    */
   const mayRefresh = (name: string, at: number): boolean => {
     const last = refreshed.get(name);
-    if (last !== undefined && at - last < REFRESH_COOLDOWN_MS) return false;
-    refreshed.set(name, at);
-    return true;
+    return last === undefined || at - last >= REFRESH_COOLDOWN_MS;
   };
 
   async function publish(msg: Unsigned, agentKey: Hex): Promise<PublishResult> {
@@ -127,7 +136,9 @@ export function createBus(deps: BusDeps) {
         drop(m, "schema: no `from`");
         continue;
       }
-      const agent = await agentOf(from);
+      const at = Number.parseFloat(m.consensusTimestamp) * 1000;
+      const clock = Number.isFinite(at) ? at : now();
+      const agent = await agentOf(from, clock);
       if (agent === null) {
         drop(m, `unknown-sender: ${from} has no hush.agent record in this building`);
         continue;
@@ -142,14 +153,18 @@ export function createBus(deps: BusDeps) {
        * attack (resubmitting an old valid message later) still gets a fresh
        * consensus timestamp far from the signed `ts`, so it is still rejected.
        */
-      const at = Number.parseFloat(m.consensusTimestamp) * 1000;
-      const clock = Number.isFinite(at) ? at : now();
       const opts = deps.as === undefined ? { now: clock } : { now: clock, as: deps.as };
       let res = await verify(raw, agent, opts);
       if (!res.ok && res.error.startsWith("signature") && agents.has(from) && mayRefresh(from, clock)) {
         // Could be a rotated agent key rather than a forgery: re-read ENS once.
-        const fresh = await agentOf(from, true);
-        if (fresh !== null && fresh !== agent) res = await verify(raw, fresh, opts);
+        const rotated = await agentOf(from, clock, true);
+        if (rotated !== null && rotated !== agent) {
+          // The record really had changed, so this was not wasted work and does
+          // not start the cooldown — only a refresh that found nothing new does.
+          res = await verify(raw, rotated, opts);
+        } else {
+          refreshed.set(from, clock);
+        }
       }
       if (!res.ok) {
         drop(m, res.error);

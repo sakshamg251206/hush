@@ -190,23 +190,28 @@ export function openStore(file = ":memory:") {
   }
 
   /**
-   * A flat is a party to a deal if it quoted or accepted **to the deal's host**.
-   * Addressing matters: `QUOTE`/`ACCEPT` carry a required `to` (§4.2), so a flat
-   * cannot make itself a party by posting into a negotiation it was never in —
-   * which it otherwise could, since any flat may post to the topic.
+   * A flat is a party to a deal only if **the host** addressed it — a `COUNTER`
+   * or an `ACCEPT` sent by the host to that flat.
    *
-   * A `READING` deliberately does not confer party status: metering is open (more
-   * meters is the §13 mitigation for a gamed one), so counting it would hand
-   * anyone a vote on another building's violation.
+   * Deriving this from the claimant's own `QUOTE` was still wrong: any flat may
+   * post to the topic, so a flat could quote into a negotiation nobody invited it
+   * to and thereby make itself a party. The host's outbound messages are state
+   * the host controls, which is the only kind worth trusting here. The cost is
+   * that a neighbour the host ignored entirely cannot report a violation — which
+   * is correct: it is not covered by the deal and has nothing at stake in it.
+   *
+   * A `READING` deliberately does not confer party status either: metering is
+   * open (more meters is §13's mitigation for a gamed one), so counting it would
+   * hand anyone a vote on a deal they are not in.
    */
   function isParty(dealId: string, flat: string, host: string): boolean {
     return (
       db
         .prepare(
           `SELECT 1 FROM messages WHERE deal_id = ? AND sender = ? AND recipient = ?
-             AND drop_reason IS NULL AND type IN ('QUOTE','ACCEPT') LIMIT 1`,
+             AND drop_reason IS NULL AND type IN ('COUNTER','ACCEPT') LIMIT 1`,
         )
-        .get(dealId, flat, host) !== undefined
+        .get(dealId, host, flat) !== undefined
     );
   }
 

@@ -453,3 +453,52 @@ describe("agent-address cache", () => {
     expect((await b.poll()).drops).toEqual({});
   });
 });
+
+describe("party status comes from the host, not the claimant", () => {
+  it("lets a neighbour the host accepted report a violation", async () => {
+    const store = openStore();
+    const t = topic();
+    t.put(canonical(await sign(request(), keys["302"])));
+    const hostAccept = {
+      v: 1, type: "ACCEPT", dealId: "deal-1", from: `302.${B}`, to: `402.${B}`, ts: iso(NOW),
+      body: { price: 150_000_000, terms: { maxDb: 85 } },
+    } as Unsigned;
+    t.put(canonical(await sign(hostAccept, keys["302"])));
+    const escrowed = {
+      v: 1, type: "ESCROWED", dealId: "deal-1", from: `302.${B}`, ts: iso(NOW),
+      body: { escrowAccount: "0.0.9", amount: 150_000_000, bond: 75_000_000, scheduleId: "0.0.10" },
+    } as Unsigned;
+    t.put(canonical(await sign(escrowed, keys["302"])));
+    const violation = {
+      v: 1, type: "VIOLATION", dealId: "deal-1", from: `402.${B}`, ts: iso(NOW),
+      body: { rule: "past-end", evidence: ["0xabc"], penalty: 75_000_000 },
+    } as Unsigned;
+    t.put(canonical(await sign(violation, keys["402"])));
+
+    const res = await bus(store, t).poll();
+    expect(res.drops).toEqual({});
+    expect(store.deal("deal-1")?.status).toBe("violated");
+  });
+
+  it("refuses a violation from a flat that only quoted itself in", async () => {
+    const store = openStore();
+    const t = topic();
+    t.put(canonical(await sign(request(), keys["302"])));
+    // 402 quotes, uninvited; the host never answers it.
+    t.put(canonical(await sign(quoteTo(`302.${B}`), keys["402"])));
+    const escrowed = {
+      v: 1, type: "ESCROWED", dealId: "deal-1", from: `302.${B}`, ts: iso(NOW),
+      body: { escrowAccount: "0.0.9", amount: 150_000_000, bond: 75_000_000, scheduleId: "0.0.10" },
+    } as Unsigned;
+    t.put(canonical(await sign(escrowed, keys["302"])));
+    const violation = {
+      v: 1, type: "VIOLATION", dealId: "deal-1", from: `402.${B}`, ts: iso(NOW),
+      body: { rule: "past-end", evidence: ["0xabc"], penalty: 75_000_000 },
+    } as Unsigned;
+    t.put(canonical(await sign(violation, keys["402"])));
+
+    const res = await bus(store, t).poll();
+    expect(res.drops).toEqual({ authorisation: 1 });
+    expect(store.deal("deal-1")?.status).toBe("escrowed");
+  });
+});
