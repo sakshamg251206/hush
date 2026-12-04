@@ -177,7 +177,42 @@ the treasury owns, not a fee), ~770k gas for setup, ~220k per payout swap. At Se
 refuses to start below 1.5× the requirement, because a half-finished setup leaves an initialised
 pool with no liquidity — which looks healthy right up until the demo swap reverts.
 
-### Untested write path (Day 4)
+### CONFIRMED ON SEPOLIA 2026-12-05 — the payout path works end to end
+
+Our pool: **fee 1000 / tickSpacing 20**, hookless, `poolId`
+`0xe8c92ce476674868c0ec7182d5096a063830e758c2e7d0101b212b07845bae35`, price 1 ETH = 100,000,000 hUSDC,
+liquidity 1.2e14 from 0.012 seed ETH. A 500 hUSDC payout quotes at **14 bps** (10 fee + 4 impact),
+comfortably inside the 1% bound.
+
+Live swap, driven by ENS: `402.hush-skyline.eth`'s `hush.payout` says `{chain:sepolia, token:ETH}`, so
+500 hUSDC was swapped to ETH and delivered **directly to the address in its `hush.agent` record** —
+tx `0x1caffa900f620cebcf9549b6a09af3edd2e683398740e08d10d49b6fbe543450`, amountOut
+0.000004992921696343 ETH, recipient balance delta exactly equal. `modifyLiquidities` worked first try.
+
+### Three bugs found by running it, all now fixed
+
+1. **The depth check measured impact against the configured constant, not the pool's live price.** When
+   the pool turned out to be initialised at someone else's price, the comparison was against a price
+   that did not exist, and an 18%-slippage quote printed a cheerful tick. It now reads `sqrtPriceX96`
+   from the pool and **throws** instead of warning.
+2. **`quote()` defaulted to a fee tier that was not our pool.** `poolKey`'s defaults were 500/10 while
+   the script had just created 1000/20, so the depth check quoted a **stranger's** pool. Root-cause
+   fix: the library defaults now *are* our pool's parameters, so a caller who forgets still lands on
+   ours, and the script also passes the key explicitly and asserts the quote came back for it. A
+   quote that *beats* the live mid by >100 bps is now an error — being too good is the signature of
+   quoting the wrong pool.
+3. **The funding guard demanded seed money on every run**, so a re-run against an already-seeded pool
+   failed — the opposite of the idempotence §9.3 asks for. Split into a gas guard (always) and a seed
+   guard (only when about to mint).
+
+### Fee tier probe, 2026-12-05
+Of the ETH/MockUSDC keys: **500/10 is taken by a stranger** (~22,000 USDC/ETH, 1.5e13 liquidity) and
+**3000/60 by our own first attempt** (1e6 price, 2e13 liquidity, 0.02 ETH still in it — recoverable by
+burning the position, not worth doing). 100/1, 1000/20, 2500/50, 4000/80, 10000/200 were untouched.
+We took 1000/20. The script now **refuses** a pool already initialised more than 2× away from our
+intended price: it is not ours, and §9.3 forbids depending on a stranger's liquidity on demo day.
+
+### Previously untested write path — now proven
 `initializePool`, `mintPosition`, `ensureAllowance` and `swapTo` are code-reviewed and typechecked
 but **unrun** — the treasury had 0 ETH. The biggest untested surface is
 `PositionManager.modifyLiquidities` (the `MINT_POSITION`/`SETTLE_PAIR`/`SWEEP` encoding), taken from

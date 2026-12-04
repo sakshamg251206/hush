@@ -3,8 +3,7 @@ import { decodeAbiParameters, encodeAbiParameters, getAddress, keccak256, zeroAd
 import {
   DEFAULT_FEE,
   DEFAULT_TICK_SPACING,
-  FULL_RANGE_LOWER,
-  FULL_RANGE_UPPER,
+  fullRange,
   MAX_SLIPPAGE_BPS,
   NATIVE,
   amountOutMinimum,
@@ -113,8 +112,12 @@ describe("poolId", () => {
   });
 
   it("changes when any field changes, so a wrong fee cannot hit the right pool", () => {
-    expect(poolId(poolKey(USDC, NATIVE, { fee: 500 }))).not.toBe(poolId(key));
-    expect(poolId(poolKey(USDC, NATIVE, { tickSpacing: 10 }))).not.toBe(poolId(key));
+    // Explicit values on both sides: comparing against the defaults would stop
+    // testing anything the day a default changes to one of these.
+    const base = poolId(poolKey(USDC, NATIVE, { fee: 500, tickSpacing: 10 }));
+    expect(poolId(poolKey(USDC, NATIVE, { fee: 3000, tickSpacing: 10 }))).not.toBe(base);
+    expect(poolId(poolKey(USDC, NATIVE, { fee: 500, tickSpacing: 60 }))).not.toBe(base);
+    expect(poolId(poolKey(USDC, NATIVE, { fee: 500, tickSpacing: 10, hooks: USDC }))).not.toBe(base);
   });
 
   it("is order-independent only because poolKey sorts first", () => {
@@ -316,10 +319,20 @@ describe("price maths", () => {
     expect(() => sqrtPriceX96(10n ** 18n, 0n)).toThrow();
   });
 
-  it("full-range ticks are aligned to tickSpacing 60 and inside v4's ±887272 limit", () => {
-    expect(Math.abs(FULL_RANGE_LOWER % 60)).toBe(0);
-    expect(Math.abs(FULL_RANGE_UPPER % 60)).toBe(0);
-    expect(FULL_RANGE_LOWER).toBeGreaterThan(-887272);
-    expect(FULL_RANGE_UPPER).toBeLessThan(887272);
+  it("full-range ticks are aligned to any tickSpacing and inside v4's ±887272 limit", () => {
+    // Must be a multiple of the spacing and strictly inside v4's ±887272, for
+    // every spacing we might use — a position whose bounds are not aligned is
+    // rejected, and one outside the tick range silently excludes the price.
+    for (const spacing of [1, 10, 60, 200, DEFAULT_TICK_SPACING]) {
+      const [lower, upper] = fullRange(spacing);
+      expect(Math.abs(lower % spacing)).toBe(0); // abs: -0 is not +0 under Object.is
+      expect(Math.abs(upper % spacing)).toBe(0);
+      expect(lower).toBeGreaterThanOrEqual(-887272);
+      expect(upper).toBeLessThanOrEqual(887272);
+      expect(upper).toBe(-lower);
+      // and the widest such multiple, not merely a safe one
+      expect(upper + spacing).toBeGreaterThan(887272);
+    }
+    expect(() => fullRange(0)).toThrow();
   });
 });

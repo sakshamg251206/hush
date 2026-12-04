@@ -246,7 +246,7 @@ Today is Fri Dec 4 (IST). **Confirm the exact submission deadline in the ETHGlob
 **Day 4 — Tue Dec 8: money**
 - [ ] Escrow + scheduled default settlement (`waitForExpiry`) executes on its own
 - [ ] Violation path: delete + recreate schedule with penalty split
-- [ ] Uniswap payout leg on Sepolia for the flat whose `hush.payout` asks for ETH — `packages/uniswap` written + 32 offline tests + addresses verified live; **write path unrun until the treasury is funded**, `modifyLiquidities` is the surface to debug first
+- [x] Uniswap payout leg on Sepolia for the flat whose `hush.payout` asks for ETH — pool `0xe8c92ce4…` seeded, **live swap delivered ETH to 402's ENS-resolved address** (tx `0x1caffa90…`), 14 bps on a 500 hUSDC payout
 - [ ] `SETTLED` message links both chains
 
 **Day 5 — Wed Dec 9: product**

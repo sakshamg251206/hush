@@ -39,23 +39,41 @@ export const NATIVE = zeroAddress;
 /**
  * Pool parameters HUSH uses for hUSDC/ETH.
  *
- * 0.30% / tickSpacing 60: the conventional pairing for a volatile pair (a
- * stable-pair 0.05%/10 would price a mock token's peg far more tightly than it
- * deserves, and 1.00%/200 would charge the demo more than necessary). Hookless
- * (`hooks = address(0)`) — a hook would add a second contract to deploy, audit
- * and explain for no benefit on the settlement path.
+ * **0.10% / tickSpacing 20**, chosen empirically, not by convention, and these
+ * defaults deliberately match the pool `setup-uniswap.ts` creates: a caller who
+ * forgets to pass a fee tier must still land on *our* pool. The first attempt
+ * used 0.30%/60 (the conventional volatile-pair tier) and a demo-sized 500 hUSDC
+ * payout came out at **272 bps** — the 1% bound of §9.3 would, correctly, have
+ * reverted the demo swap. Depth for a fixed amount of seed ETH is governed by
+ * the pool *price*, and price is pool state, so re-pricing needs a different
+ * `PoolKey`; hence a different fee tier rather than a second go at the same one.
+ * 0.05%/10 was then found to be **already initialised by a stranger** at
+ * ~22,000 USDC/ETH, whose liquidity is not ours to rely on, so we moved again.
+ * hUSDC is our own faucet token, so neither its peg nor the tier has any
+ * real-world meaning to preserve.
+ *
+ * Hookless (`hooks = address(0)`) — a hook would add a second contract to
+ * deploy, audit and explain for no benefit on the settlement path.
  */
-export const DEFAULT_FEE = 3000;
-export const DEFAULT_TICK_SPACING = 60;
+export const DEFAULT_FEE = 1000;
+export const DEFAULT_TICK_SPACING = 20;
 
 /**
- * Widest tick range that is a multiple of tickSpacing 60 (v4 MIN/MAX_TICK is
+ * Widest tick range that is a multiple of `tickSpacing` (v4's MIN/MAX_TICK is
  * ±887272). Full range means the position can never fall out of the money
- * mid-demo; the cost is shallower depth per ETH committed, which `setup-uniswap`
- * compensates for by pricing hUSDC cheaply.
+ * mid-demo; the cost is shallower depth per ETH committed, which
+ * `setup-uniswap` compensates for by pricing hUSDC cheaply.
+ *
+ * Derived rather than hardcoded: the bound depends on the tick spacing, and a
+ * stale pair of constants is exactly how you mint a position that silently
+ * excludes the current price.
  */
-export const FULL_RANGE_LOWER = -887220;
-export const FULL_RANGE_UPPER = 887220;
+export function fullRange(tickSpacing: number): readonly [number, number] {
+  if (!Number.isInteger(tickSpacing) || tickSpacing < 1)
+    throw new Error(`fullRange: tickSpacing must be a positive integer, got ${tickSpacing}`);
+  const bound = Math.floor(887272 / tickSpacing) * tickSpacing;
+  return [-bound, bound];
+}
 
 export type PoolKey = {
   currency0: Address;
