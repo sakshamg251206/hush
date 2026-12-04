@@ -304,3 +304,127 @@ describe("store derivation", () => {
     expect(store.deal("deal-1")?.status).toBe("settled");
   });
 });
+
+describe("authority — a valid signature is not permission", () => {
+  let store: Store;
+  let t: ReturnType<typeof topic>;
+  beforeEach(() => {
+    store = openStore();
+    t = topic();
+  });
+
+  it("refuses a state transition posted by a flat that is not the deal's host", async () => {
+    t.put(canonical(await sign(request(), keys["302"])));
+    // 402 is a real neighbour and signs correctly — it just has no authority here.
+    const settled = {
+      v: 1,
+      type: "SETTLED",
+      dealId: "deal-1",
+      from: `402.${B}`,
+      ts: iso(NOW),
+      body: {
+        payouts: [{ to: `402.${B}`, amount: 999_000_000, chain: "hedera", token: "hUSDC", tx: "0.0.1@1.2" }],
+        refund: 0,
+      },
+    } as Unsigned;
+    t.put(canonical(await sign(settled, keys["402"])));
+
+    const res = await bus(store, t).poll();
+    expect(res.accepted.map((m) => m.type)).toEqual(["REQUEST"]);
+    expect(res.drops).toEqual({ authorisation: 1 });
+    expect(store.deal("deal-1")?.status).toBe("open");
+  });
+
+  it("refuses a second REQUEST that would rewrite another host's terms", async () => {
+    t.put(canonical(await sign(request(), keys["302"])));
+    const hijack = {
+      ...request(),
+      from: `402.${B}`,
+      body: { start: iso(NOW + 3_600_000), end: iso(NOW + 36_000_000), maxDb: 120, kind: "party" },
+    } as Unsigned;
+    t.put(canonical(await sign(hijack, keys["402"])));
+
+    const res = await bus(store, t).poll();
+    expect(res.drops).toEqual({ authorisation: 1 });
+    expect(store.deal("deal-1")).toMatchObject({ host: `302.${B}`, max_db: 85 });
+  });
+
+  it("refuses to re-settle a deal that is already settled", async () => {
+    t.put(canonical(await sign(request(), keys["302"])));
+    const settled = {
+      v: 1,
+      type: "SETTLED",
+      dealId: "deal-1",
+      from: `302.${B}`,
+      ts: iso(NOW),
+      body: { payouts: [{ to: `402.${B}`, amount: 1_000, chain: "hedera", token: "hUSDC", tx: "0.0.1@1.2" }], refund: 0 },
+    } as Unsigned;
+    t.put(canonical(await sign(settled, keys["302"])));
+    const first = await bus(store, t).poll();
+    expect(first.drops).toEqual({});
+    expect(store.deal("deal-1")?.status).toBe("settled");
+
+    // A different SETTLED for the same deal, from the host, must not reopen it.
+    const again = { ...settled, ts: iso(NOW + 1_000) } as Unsigned;
+    t.put(canonical(await sign(again, keys["302"])), NOW + 1_000);
+    const second = await bus(store, t).poll();
+    expect(second.drops).toEqual({ authorisation: 1 });
+    expect(store.deal("deal-1")?.status).toBe("settled");
+  });
+});
+
+describe("agent-address cache", () => {
+  it("re-reads ENS when a signature fails, so a rotated agent key is not a permanent rejection", async () => {
+    const store = openStore();
+    const t = topic();
+    const rotated = generatePrivateKey();
+    let calls = 0;
+    let current = agents[`302.${B}`]!;
+    const b = createBus({
+      topicId: "0.0.1",
+      store,
+      agentOf: (name) => {
+        calls += 1;
+        return Promise.resolve(name === `302.${B}` ? current : (agents[name] ?? null));
+      },
+      fetch: (since) => t.fetch(since),
+      submit: () => Promise.reject(new Error("unused")),
+      now: () => NOW,
+      log: () => {},
+    });
+
+    // Warm the cache with the old address.
+    t.put(canonical(await sign(request("deal-a"), keys["302"])));
+    expect((await b.poll()).drops).toEqual({});
+
+    // The owner rotates the key; ENS now returns the new address.
+    current = privateKeyToAccount(rotated).address;
+    t.put(canonical(await sign(request("deal-b"), rotated)));
+    const res = await b.poll();
+    expect(res.drops).toEqual({});
+    expect(res.accepted.map((m) => m.dealId)).toEqual(["deal-b"]);
+    expect(calls).toBeGreaterThan(1); // it really went back to ENS
+  });
+
+  it("does not cache a failed lookup, so one flaky read is not a lasting ban", async () => {
+    const store = openStore();
+    const t = topic();
+    let fail = true;
+    const b = createBus({
+      topicId: "0.0.1",
+      store,
+      agentOf: (name) => (fail ? Promise.reject(new Error("rpc down")) : Promise.resolve(agents[name] ?? null)),
+      fetch: (since) => t.fetch(since),
+      submit: () => Promise.reject(new Error("unused")),
+      now: () => NOW,
+      log: () => {},
+    });
+
+    t.put(canonical(await sign(request("deal-a"), keys["302"])));
+    expect((await b.poll()).drops).toEqual({ "unknown-sender": 1 });
+
+    fail = false;
+    t.put(canonical(await sign(request("deal-b"), keys["302"])));
+    expect((await b.poll()).drops).toEqual({});
+  });
+});

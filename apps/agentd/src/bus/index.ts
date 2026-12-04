@@ -43,14 +43,29 @@ export function createBus(deps: BusDeps) {
    * a negotiation is dozens of messages from five names. Negatives are cached
    * too, so a junk `from` cannot turn into an RPC amplifier.
    */
-  const agents = new Map<string, Promise<string | null>>();
+  /**
+   * `hush.agent` lookups are cached — one ENS read per flat, not one per message.
+   * Two rules keep a cache from becoming a denial of service against an honest
+   * flat:
+   *
+   *  - **failures are never cached.** A flaky RPC call once would otherwise pin
+   *    that flat to "unknown sender" for the life of the process.
+   *  - **a signature mismatch invalidates the entry and is retried once.** An
+   *    owner who rotates their agent key would otherwise have every message
+   *    rejected until a restart, and the stale value would be the only thing
+   *    saying so.
+   */
+  const agents = new Map<string, string>();
 
-  const agentOf = (name: string): Promise<string | null> => {
-    const hit = agents.get(name);
-    if (hit) return hit;
-    const p = deps.agentOf(name).catch(() => null);
-    agents.set(name, p);
-    return p;
+  const agentOf = async (name: string, refresh = false): Promise<string | null> => {
+    if (!refresh) {
+      const hit = agents.get(name);
+      if (hit !== undefined) return hit;
+    }
+    const resolved = await deps.agentOf(name).catch(() => null);
+    if (resolved !== null) agents.set(name, resolved);
+    else agents.delete(name);
+    return resolved;
   };
 
   async function publish(msg: Unsigned, agentKey: Hex): Promise<PublishResult> {
@@ -110,7 +125,13 @@ export function createBus(deps: BusDeps) {
        */
       const at = Number.parseFloat(m.consensusTimestamp) * 1000;
       const clock = Number.isFinite(at) ? at : now();
-      const res = await verify(raw, agent, deps.as === undefined ? { now: clock } : { now: clock, as: deps.as });
+      const opts = deps.as === undefined ? { now: clock } : { now: clock, as: deps.as };
+      let res = await verify(raw, agent, opts);
+      if (!res.ok && res.error.startsWith("signature") && agents.has(from)) {
+        // Could be a rotated agent key rather than a forgery: re-read ENS once.
+        const fresh = await agentOf(from, true);
+        if (fresh !== null && fresh !== agent) res = await verify(raw, fresh, opts);
+      }
       if (!res.ok) {
         drop(m, res.error);
         continue;
@@ -120,7 +141,14 @@ export function createBus(deps: BusDeps) {
         drop(m, `duplicate: ${id} already stored`);
         continue;
       }
-      store.accept(m.sequenceNumber, m.consensusTimestamp, m.contents, res.msg);
+      // A good signature is not authority: the store decides whether this sender
+      // may make this deal transition, and refuses with a counted reason.
+      const refusal = store.accept(m.sequenceNumber, m.consensusTimestamp, m.contents, res.msg);
+      if (refusal !== null) {
+        drops[refusal.split(":")[0] ?? "authorisation"] = (drops[refusal.split(":")[0] ?? "authorisation"] ?? 0) + 1;
+        deps.log?.(`bus: refused seq ${m.sequenceNumber} on ${deps.topicId} — ${refusal}`);
+        continue;
+      }
       accepted.push(res.msg);
     }
     return { accepted, drops };

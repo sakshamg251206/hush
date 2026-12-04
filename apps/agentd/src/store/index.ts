@@ -128,13 +128,77 @@ export function openStore(file = ":memory:") {
    * Derived state. Only the fields the transport half needs; the money columns
    * stay deliberately thin because `settle/` owns the deal lifecycle.
    */
+  const dealHost = db.prepare(`SELECT host, status FROM deals WHERE deal_id = ?`);
+
+  /**
+   * Who may move a deal's state, and from where.
+   *
+   * A valid signature proves only that *some* flat's agent wrote the message —
+   * every flat in the building can post to the topic, and the topic has no submit
+   * key by design (§7.1). So authority has to be checked separately, or flat 301
+   * could post `SETTLED` for a deal it is not part of, or a second `REQUEST`
+   * that rewrites the host and the agreed window of a deal already escrowed.
+   *
+   * - `REQUEST` creates a deal and the first one wins. A later `REQUEST` for the
+   *   same `dealId` is only allowed to be a no-op re-ingest by the same host
+   *   (replay of history during `rebuild()`); from anyone else it is rejected.
+   * - `ESCROWED` / `SETTLED` are the host's settlement path (§7.2–7.5).
+   * - `VIOLATION` may come from the host's settlement module or from an affected
+   *   neighbour reporting it — but never from a flat with nothing to do with the
+   *   deal.
+   * - Transitions only ever move forward: once `settled`, nothing reopens it,
+   *   which is also the "one settlement per dealId" rule of §6 at the cache level.
+   */
+  const RANK: Record<string, number> = { open: 0, escrowed: 1, violated: 2, settled: 3 };
+
+  function authorise(msg: Message): string | null {
+    // Negotiation carries no state transition: the `to` binding and the signature
+    // are the whole check. Neither do READING and GUARDRAIL — and a READING must
+    // be kept even when its deal is not in the cache yet, because dropping
+    // evidence over message ordering is the one failure this store must not have.
+    if (msg.type !== "REQUEST" && msg.type !== "ESCROWED" && msg.type !== "VIOLATION" && msg.type !== "SETTLED")
+      return null;
+    const row = dealHost.get(msg.dealId) as { host: string; status: string } | undefined;
+
+    if (msg.type === "REQUEST")
+      return row === undefined || row.host === msg.from
+        ? null
+        : `authorisation: ${msg.from} re-requested deal ${msg.dealId}, which belongs to ${row.host}`;
+
+    if (row === undefined) return `authorisation: ${msg.type} for unknown deal ${msg.dealId}`;
+
+    if (msg.type === "VIOLATION") {
+      if (msg.from !== row.host && !isParty(msg.dealId, msg.from))
+        return `authorisation: ${msg.from} is not a party to ${msg.dealId}`;
+    } else if (msg.from !== row.host) {
+      return `authorisation: ${msg.from} posted ${msg.type} for ${msg.dealId}, whose host is ${row.host}`;
+    }
+
+    const to = msg.type === "ESCROWED" ? "escrowed" : msg.type === "VIOLATION" ? "violated" : "settled";
+    if ((RANK[to] ?? 0) <= (RANK[row.status] ?? 0))
+      return `authorisation: ${msg.dealId} is already ${row.status}, refusing ${to}`;
+    return null;
+  }
+
+  /** A flat is a party to a deal if it ever quoted, accepted or metered on it. */
+  function isParty(dealId: string, flat: string): boolean {
+    return (
+      db
+        .prepare(
+          `SELECT 1 FROM messages WHERE deal_id = ? AND sender = ? AND drop_reason IS NULL
+             AND type IN ('QUOTE','ACCEPT','READING') LIMIT 1`,
+        )
+        .get(dealId, flat) !== undefined
+    );
+  }
+
   function derive(msg: Message): void {
     const id = messageId(msg);
     if (msg.type === "REQUEST") {
+      // First REQUEST wins; a repeat from the same host is an idempotent re-ingest.
       db.prepare(
         `INSERT INTO deals (deal_id, host, start, end_ts, max_db, kind, status) VALUES (?, ?, ?, ?, ?, ?, 'open')
-         ON CONFLICT(deal_id) DO UPDATE SET host=excluded.host, start=excluded.start, end_ts=excluded.end_ts,
-           max_db=excluded.max_db, kind=excluded.kind`,
+         ON CONFLICT(deal_id) DO NOTHING`,
       ).run(msg.dealId, msg.from, msg.body.start, msg.body.end, msg.body.maxDb, msg.body.kind);
     } else if (msg.type === "READING") {
       insertReading.run(
@@ -175,11 +239,22 @@ export function openStore(file = ":memory:") {
       return db.prepare(`SELECT 1 FROM messages WHERE id = ? AND drop_reason IS NULL`).get(id) !== undefined;
     },
 
-    accept(seq: number, consensusTs: string, raw: string, msg: Message): string {
+    /**
+     * Store a verified message and fold it into derived state — unless its sender
+     * has no authority for the transition it claims, in which case it is recorded
+     * as a drop (bytes kept, as ever) and changes nothing. Returns the drop reason,
+     * or `null` when accepted, so the caller can count it like any other drop.
+     */
+    accept(seq: number, consensusTs: string, raw: string, msg: Message): string | null {
+      const refusal = authorise(msg);
+      if (refusal !== null) {
+        insertMsg.run(seq, consensusTs, null, null, null, null, null, null, raw, refusal);
+        return refusal;
+      }
       const id = messageId(msg);
       insertMsg.run(seq, consensusTs, id, msg.type, msg.dealId, msg.from, msg.to ?? null, msg.ts, raw, null);
       derive(msg);
-      return id;
+      return null;
     },
 
     /** A dropped message never vanishes: the bytes and the reason are kept. */
