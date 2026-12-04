@@ -229,7 +229,7 @@ Today is Fri Dec 4 (IST). **Confirm the exact submission deadline in the ETHGlob
 - [x] Monorepo (pnpm 12, Node 25, tsc -b project refs, vitest), `.env.example`
 - [x] ENSv2 / Uniswap v4 / Hedera HIP-423 decisions recorded in `docs/DECISIONS.md`
 - [ ] `docs/TRACKS.md` filled from the prize page
-- [ ] `setup-hedera.ts`: accounts, hUSDC, HCS topic — HashScan links printed
+- [x] `setup-hedera.ts`: accounts, hUSDC `0.0.11733952`, HCS topic `0.0.11733955` — HashScan links printed; **`waitForExpiry` schedule confirmed executing on its own** (see `docs/DECISIONS.md` §3)
 - [x] `packages/protocol` schemas + canonical JSON + sign/verify + 7 tests
 
 **Day 2 — Sun Dec 6: identity & bus**

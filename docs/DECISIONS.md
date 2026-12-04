@@ -94,7 +94,42 @@ live smoke test**: schedule a 1-hUSDC transfer out of a throwaway escrow with `w
 expiry at +90s, collect signatures, and assert via Mirror Node that it executed on its own. If that
 test fails the whole settlement story is wrong, and better to find out on day 1.
 
-SDK: docs' JS examples now import from `@hiero-ledger/sdk`. `@hashgraph/sdk` is the same lineage and is
-what the Hedera Agent Kit expects — **start with `@hashgraph/sdk`**, switch only if a method is missing.
+SDK: `@hashgraph/sdk` **2.81.0**, confirmed working — no need for `@hiero-ledger/sdk`.
+
+### CONFIRMED ON TESTNET 2026-12-05 (`pnpm setup:hedera`, ran 3×)
+
+A long-term scheduled HTS transfer **executed by itself at expiry with nothing online**
+(schedule `0.0.11734035`: created `1796414532.33`, `executed_timestamp` `1796414622.0998`, expiry
+`1796414622.12`, `wait_for_expiry: true`, no `ScheduleSignTransaction` sent after creation). Money
+really moved: escrow `0.0.11734034` hUSDC balance 0, flat 402 `0.0.11733949` holds 15003.000000.
+
+**The signature question §3 said the docs don't answer:** mirror node shows exactly **3 signatures,
+all registered at the create timestamp**, for a transfer out of a 2-of-3 threshold escrow:
+1. + 2. two of the escrow's three threshold keys (host flat + treasury);
+3. the operator — one signature covering create-fee payer, execution-fee payer (`payer_account_id`
+   defaults to the creator when `setPayerAccountId` is omitted) **and** the admin key.
+
+**The recipient never signs.** You attach the inner transfer's signatures by `freezeWith(client)` on
+the `ScheduleCreateTransaction` and `.sign(k)` per key — signing the *create* registers the signature
+against the schedule. Same trick works for `TokenAssociateTransaction` on a threshold account.
+
+### JS SDK corrections (the docs' tables are Java-flavoured)
+- `setExpirationTime` takes a **`Timestamp`** (`Timestamp.fromDate(d)`), not an `Instant`.
+- `setWaitForExpiry(boolean)` **does** take an argument, contrary to the docs page's signature.
+- `ScheduleInfo` JS fields are `signers`, `scheduleMemo`, `executed`, `deleted`, `expirationTime` —
+  the docs' table says `signatories`, `memo`, `deletedAt`, `expirationAt`. Side-stepped: schedule
+  state is read from the Mirror Node instead, which Hedera's own docs recommend.
+- `AccountCreateTransaction.setKey()` is **deprecated** in 2.81 — use `setKeyWithoutAlias()`.
+
+### Mirror Node gotchas (both are silent-evidence-loss traps)
+- `GET /topics/{id}/messages?sequencenumber=gt:0` returns **400**, despite the OpenAPI spec declaring
+  `minimum: 0`. `gt:1` is fine; from a cold cache omit the parameter entirely.
+- A just-created schedule **404s for a second or two** before it is indexed. Treat 404 as "not yet",
+  not as an error.
+
+### Still unproven (Day 4)
+`ScheduleDeleteTransaction` has not been exercised live. `SCHEDULE_IS_IMMUTABLE` won't bite — the admin
+key is confirmed set and confirmed to be one of the registered signatures — but §7.4's
+delete-then-recreate-with-penalty-split needs its own live check.
 
 ## 4. Nothing here blocks the core idea.

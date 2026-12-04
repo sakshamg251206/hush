@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import "dotenv/config";
 
 /**
@@ -19,7 +20,6 @@ export function needHexKey(key: string): `0x${string}` {
 
 /** Values the setup scripts write back, so later scripts and the app can read them. */
 export function persist(key: string, value: string): void {
-  const fs = require("node:fs") as typeof import("node:fs");
   const path = ".env";
   const line = `${key}=${value}`;
   const txt = fs.readFileSync(path, "utf8");
