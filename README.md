@@ -152,6 +152,7 @@ pnpm setup:hedera        # accounts, hUSDC, topic, and a live scheduled-transfer
 pnpm setup:ens           # building name, flats, records, agent delegation
 pnpm setup:uniswap       # pool + liquidity, refuses to half-finish
 pnpm demo                # the whole story
+pnpm web                 # dashboard on :4600 — replays the topic from HCS
 ```
 
 Needs a Hedera testnet account, a Sepolia RPC URL, two funded throwaway Sepolia keys and an Anthropic
