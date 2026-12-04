@@ -349,8 +349,33 @@ describe("authority — a valid signature is not permission", () => {
     expect(store.deal("deal-1")).toMatchObject({ host: `302.${B}`, max_db: 85 });
   });
 
+  it("refuses a SETTLED for a deal that was never escrowed", async () => {
+    t.put(canonical(await sign(request(), keys["302"])));
+    const settled = {
+      v: 1,
+      type: "SETTLED",
+      dealId: "deal-1",
+      from: `302.${B}`,
+      ts: iso(NOW),
+      body: { payouts: [{ to: `402.${B}`, amount: 1_000, chain: "hedera", token: "hUSDC", tx: "0.0.1@1.2" }], refund: 0 },
+    } as Unsigned;
+    t.put(canonical(await sign(settled, keys["302"])));
+    const res = await bus(store, t).poll();
+    expect(res.drops).toEqual({ authorisation: 1 });
+    expect(store.deal("deal-1")?.status).toBe("open");
+  });
+
   it("refuses to re-settle a deal that is already settled", async () => {
     t.put(canonical(await sign(request(), keys["302"])));
+    const escrowed = {
+      v: 1,
+      type: "ESCROWED",
+      dealId: "deal-1",
+      from: `302.${B}`,
+      ts: iso(NOW),
+      body: { escrowAccount: "0.0.9", amount: 100_000_000, bond: 50_000_000, scheduleId: "0.0.10" },
+    } as Unsigned;
+    t.put(canonical(await sign(escrowed, keys["302"])));
     const settled = {
       v: 1,
       type: "SETTLED",

@@ -149,7 +149,16 @@ export function openStore(file = ":memory:") {
    * - Transitions only ever move forward: once `settled`, nothing reopens it,
    *   which is also the "one settlement per dealId" rule of §6 at the cache level.
    */
-  const RANK: Record<string, number> = { open: 0, escrowed: 1, violated: 2, settled: 3 };
+  /**
+   * Explicit transitions, not a rank. A rank made a pre-escrow `VIOLATION` (which
+   * is itself refused now) outrank `escrowed` and block the real escrow from ever
+   * being recorded. Spelling the edges out also documents the lifecycle.
+   */
+  const ALLOWED_FROM: Record<string, readonly string[]> = {
+    escrowed: ["open"],
+    violated: ["escrowed"],
+    settled: ["escrowed", "violated"],
+  };
 
   function authorise(msg: Message): string | null {
     // Negotiation carries no state transition: the `to` binding and the signature
@@ -168,27 +177,36 @@ export function openStore(file = ":memory:") {
     if (row === undefined) return `authorisation: ${msg.type} for unknown deal ${msg.dealId}`;
 
     if (msg.type === "VIOLATION") {
-      if (msg.from !== row.host && !isParty(msg.dealId, msg.from))
+      if (msg.from !== row.host && !isParty(msg.dealId, msg.from, row.host))
         return `authorisation: ${msg.from} is not a party to ${msg.dealId}`;
     } else if (msg.from !== row.host) {
       return `authorisation: ${msg.from} posted ${msg.type} for ${msg.dealId}, whose host is ${row.host}`;
     }
 
     const to = msg.type === "ESCROWED" ? "escrowed" : msg.type === "VIOLATION" ? "violated" : "settled";
-    if ((RANK[to] ?? 0) <= (RANK[row.status] ?? 0))
-      return `authorisation: ${msg.dealId} is already ${row.status}, refusing ${to}`;
+    if (!(ALLOWED_FROM[to] ?? []).includes(row.status))
+      return `authorisation: ${msg.dealId} is ${row.status}, which cannot become ${to}`;
     return null;
   }
 
-  /** A flat is a party to a deal if it ever quoted, accepted or metered on it. */
-  function isParty(dealId: string, flat: string): boolean {
+  /**
+   * A flat is a party to a deal if it quoted or accepted **to the deal's host**.
+   * Addressing matters: `QUOTE`/`ACCEPT` carry a required `to` (§4.2), so a flat
+   * cannot make itself a party by posting into a negotiation it was never in —
+   * which it otherwise could, since any flat may post to the topic.
+   *
+   * A `READING` deliberately does not confer party status: metering is open (more
+   * meters is the §13 mitigation for a gamed one), so counting it would hand
+   * anyone a vote on another building's violation.
+   */
+  function isParty(dealId: string, flat: string, host: string): boolean {
     return (
       db
         .prepare(
-          `SELECT 1 FROM messages WHERE deal_id = ? AND sender = ? AND drop_reason IS NULL
-             AND type IN ('QUOTE','ACCEPT','READING') LIMIT 1`,
+          `SELECT 1 FROM messages WHERE deal_id = ? AND sender = ? AND recipient = ?
+             AND drop_reason IS NULL AND type IN ('QUOTE','ACCEPT') LIMIT 1`,
         )
-        .get(dealId, flat) !== undefined
+        .get(dealId, flat, host) !== undefined
     );
   }
 

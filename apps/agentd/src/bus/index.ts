@@ -55,17 +55,36 @@ export function createBus(deps: BusDeps) {
    *    rejected until a restart, and the stale value would be the only thing
    *    saying so.
    */
-  const agents = new Map<string, string>();
+  const agents = new Map<string, string | null>();
+  /** Last time a signature failure made us re-read ENS for this flat. */
+  const refreshed = new Map<string, number>();
+  const REFRESH_COOLDOWN_MS = 30_000;
 
   const agentOf = async (name: string, refresh = false): Promise<string | null> => {
-    if (!refresh) {
-      const hit = agents.get(name);
-      if (hit !== undefined) return hit;
+    if (!refresh && agents.has(name)) return agents.get(name) ?? null;
+    let resolved: string | null;
+    try {
+      resolved = await deps.agentOf(name);
+    } catch {
+      // A thrown lookup is "we do not know", not "no such flat": leave the cache
+      // alone so one flaky RPC read cannot ban an honest flat, and do not cache
+      // the failure either.
+      return agents.get(name) ?? null;
     }
-    const resolved = await deps.agentOf(name).catch(() => null);
-    if (resolved !== null) agents.set(name, resolved);
-    else agents.delete(name);
+    agents.set(name, resolved); // includes a definitive null: not registered here
     return resolved;
+  };
+
+  /**
+   * Re-read ENS at most once per flat per cooldown. Without the limit, a flood of
+   * badly-signed messages naming one flat would turn into a flood of ENS reads —
+   * the verifier paying for the forger's traffic.
+   */
+  const mayRefresh = (name: string, at: number): boolean => {
+    const last = refreshed.get(name);
+    if (last !== undefined && at - last < REFRESH_COOLDOWN_MS) return false;
+    refreshed.set(name, at);
+    return true;
   };
 
   async function publish(msg: Unsigned, agentKey: Hex): Promise<PublishResult> {
@@ -127,7 +146,7 @@ export function createBus(deps: BusDeps) {
       const clock = Number.isFinite(at) ? at : now();
       const opts = deps.as === undefined ? { now: clock } : { now: clock, as: deps.as };
       let res = await verify(raw, agent, opts);
-      if (!res.ok && res.error.startsWith("signature") && agents.has(from)) {
+      if (!res.ok && res.error.startsWith("signature") && agents.has(from) && mayRefresh(from, clock)) {
         // Could be a rotated agent key rather than a forgery: re-read ENS once.
         const fresh = await agentOf(from, true);
         if (fresh !== null && fresh !== agent) res = await verify(raw, fresh, opts);
