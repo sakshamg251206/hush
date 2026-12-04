@@ -14,7 +14,9 @@
     "setup:ens": "tsx scripts/setup-ens.ts",
     "setup:uniswap": "tsx scripts/setup-uniswap.ts",
     "smoke:bus": "tsx scripts/bus-smoke.ts",
-    "smoke:brain": "tsx scripts/brain-smoke.ts"
+    "smoke:brain": "tsx scripts/brain-smoke.ts",
+    "demo": "tsx scripts/demo-run.ts",
+    "web": "tsx apps/web/server.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

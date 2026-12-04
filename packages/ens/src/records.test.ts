@@ -64,7 +64,8 @@ describe("dnsEncode", () => {
 describe("parseFlat", () => {
   it("decodes a well-formed flat", () => {
     const f = flat();
-    expect(f.floor).toBe(150);
+    // §4.1 writes the record in whole USDC; everything downstream is minor units.
+    expect(f.floor).toBe(150_000_000);
     expect(f.quiet.weekday).toBe("22:30-07:00");
     expect(f.payout).toEqual({ chain: "sepolia", token: "ETH" });
     expect(f.dnd).toEqual(["2026-12-07", "2026-12-08"]);
@@ -107,8 +108,11 @@ describe("parseFlat", () => {
     expect(() => flat({ floor: "-1" })).toThrow(/hush\.floor/);
   });
 
-  it("rejects a fractional price — prices are integer minor units", () => {
-    expect(() => flat({ floor: "150.5" })).toThrow(/hush\.floor/);
+  it("accepts a fractional record price and converts it to whole minor units", () => {
+    // 150.50 USDC is a perfectly reasonable thing to write in a public record.
+    expect(flat({ floor: "150.5" }).floor).toBe(150_500_000);
+    // Sub-minor-unit precision cannot survive, so it is rounded, not truncated.
+    expect(flat({ floor: "0.0000004" }).floor).toBe(0);
   });
 
   it("rejects a non-numeric price instead of silently pricing at NaN", () => {

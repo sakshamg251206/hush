@@ -111,6 +111,17 @@ const JSON_FIELDS = new Set(["quiet", "dnd", "payout", "rep"]);
 const NUMBER_FIELDS = new Set(["floor", "ceiling"]);
 
 /**
+ * hUSDC's decimals. CLAUDE.md §4.1 writes `hush.floor` as `150` and glosses it
+ * "(USDC)", i.e. **whole** USDC — a human writes a human number into a public
+ * record. Every money path downstream is integer minor units, so the conversion
+ * belongs here, at the one boundary where the record is read, rather than in each
+ * caller. Getting this wrong is silent: a quote comes out a millionth of its
+ * intended size and everything still "works".
+ */
+const HUSDC_DECIMALS = 6;
+export const MINOR = 10 ** HUSDC_DECIMALS;
+
+/**
  * Turn the nine raw text records into a validated profile.
  * `raw[k] === undefined` means "no such record"; we report the missing keys by
  * name, because "402 has no hush.agent" is the difference between a misconfigured
@@ -132,7 +143,10 @@ export function parseFlat(name: string, raw: Partial<Record<keyof typeof FLAT_KE
         throw new Error(`${name}: ${FLAT_KEYS[field]} is not valid JSON: ${value.slice(0, 80)}`);
       }
     } else if (NUMBER_FIELDS.has(field)) {
-      decoded[field] = Number(value);
+      const whole = Number(value);
+      if (!Number.isFinite(whole) || whole < 0)
+        throw new Error(`${name}: ${FLAT_KEYS[field]} is not a non-negative number: ${value.slice(0, 40)}`);
+      decoded[field] = Math.round(whole * MINOR); // whole USDC on chain → minor units here
     } else {
       decoded[field] = value;
     }

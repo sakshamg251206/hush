@@ -1,0 +1,122 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>HUSH — the building's negotiation log</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --ink: #10100e; --paper: #f6f4ef; --rule: #d9d4c7; --muted: #6b665a;
+    --host: #1f4f7a; --quote: #6b4a1f; --money: #1f5f3a; --bad: #8c2f2f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 16px/1.55 ui-serif, Georgia, "Times New Roman", serif;
+  }
+  header { padding: 2.2rem 1.5rem 1.2rem; border-bottom: 1px solid var(--rule); }
+  h1 { margin: 0; font-size: 1.6rem; font-weight: 600; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 0.9rem; margin-top: 0.3rem; }
+  main { max-width: 56rem; margin: 0 auto; padding: 1.5rem; }
+  .status { display: flex; gap: 1.5rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+  .status div { font-size: 0.85rem; color: var(--muted); }
+  .status b { display: block; font-size: 1.25rem; color: var(--ink); font-weight: 600; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: grid; grid-template-columns: 5.5rem 1fr; gap: 1rem;
+    padding: 0.7rem 0; border-top: 1px solid var(--rule);
+  }
+  .type { font: 600 0.72rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; }
+  .REQUEST, .COUNTER { color: var(--host); }
+  .QUOTE, .ACCEPT, .DECLINE { color: var(--quote); }
+  .ESCROWED, .SETTLED { color: var(--money); }
+  .VIOLATION { color: var(--bad); }
+  .GUARDRAIL, .READING { color: var(--muted); }
+  .who { font-size: 0.9rem; }
+  .who span { color: var(--muted); }
+  pre {
+    margin: 0.25rem 0 0; font: 0.78rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted); white-space: pre-wrap; word-break: break-word;
+  }
+  .empty { color: var(--muted); padding: 2rem 0; }
+  footer { color: var(--muted); font-size: 0.8rem; padding: 1rem 1.5rem 3rem; max-width: 56rem; margin: 0 auto; }
+  a { color: inherit; }
+</style>
+<header>
+  <h1>HUSH</h1>
+  <div class="sub">
+    Every line below was signed by a flat's agent key and read back off a public Hedera topic.
+    Nothing here is trusted because of where it came from.
+  </div>
+</header>
+<main>
+  <div class="status">
+    <div>deal<b id="deal">—</b></div>
+    <div>host<b id="host">—</b></div>
+    <div>status<b id="state">—</b></div>
+    <div>messages<b id="count">0</b></div>
+    <div>rejected<b id="drops">0</b></div>
+  </div>
+  <ol id="feed"></ol>
+  <div class="empty" id="empty">Waiting for a deal. Run <code>pnpm demo</code>.</div>
+</main>
+<footer>
+  Readings are simulated for the demo and flow through the identical pipeline; phone microphones give
+  relative, not certified, levels. See the README for what this does and does not claim.
+</footer>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const money = (n) => (n / 1e6).toFixed(2) + " hUSDC";
+
+  /** One readable line per message type. The body is shown raw underneath. */
+  const describe = (m) => {
+    const b = m.body ?? {};
+    switch (m.type) {
+      case "REQUEST": return `wants ${b.kind} until ${new Date(b.end).toUTCString().slice(17, 22)}, max ${b.maxDb} dB`;
+      case "QUOTE": return `quotes ${money(b.price)} — “${b.reason}”`;
+      case "DECLINE": return `declines — “${b.reason}”`;
+      case "COUNTER": return `counters${b.price != null ? ` at ${money(b.price)}` : ""}`;
+      case "ACCEPT": return `accepts ${money(b.price)}`;
+      case "ESCROWED": return `escrowed ${money(b.amount)} + ${money(b.bond)} bond, schedule ${b.scheduleId}`;
+      case "READING": return `${b.maxDb} dB peak over 30s`;
+      case "VIOLATION": return `${b.rule} — ${b.evidence?.length ?? 0} readings, penalty ${money(b.penalty)}`;
+      case "SETTLED": return (b.payouts ?? []).map((p) => `${p.to} ← ${money(p.amount)} ${p.token} on ${p.chain}`).join(" · ");
+      case "GUARDRAIL": return `${b.rule}: ${b.decision}${b.detail ? ` — ${b.detail}` : ""}`;
+      default: return "";
+    }
+  };
+
+  async function tick() {
+    try {
+      const deals = await (await fetch("/api/deals")).json();
+      if (!deals.length) return;
+      $("empty").hidden = true;
+      const { dealId } = deals[0];
+      const d = await (await fetch(`/api/deal?id=${encodeURIComponent(dealId)}`)).json();
+      $("deal").textContent = dealId;
+      $("host").textContent = d.deal?.host ?? "—";
+      $("state").textContent = d.deal?.status ?? "—";
+      $("count").textContent = d.messages.length;
+      $("drops").textContent = d.dropped.length;
+      $("feed").replaceChildren(
+        ...d.messages.map((m) => {
+          const li = document.createElement("li");
+          const t = document.createElement("div");
+          t.className = `type ${m.type}`;
+          t.textContent = m.type;
+          const w = document.createElement("div");
+          w.className = "who";
+          const label = (m.from ?? "").split(".")[0];
+          w.innerHTML = `<b>${label}</b> <span>${describe(m)}</span>`;
+          const pre = document.createElement("pre");
+          pre.textContent = JSON.stringify(m.body);
+          w.append(pre);
+          li.append(t, w);
+          return li;
+        }),
+      );
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  tick();
+  setInterval(tick, 2000);
+</script>
