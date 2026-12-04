@@ -104,8 +104,13 @@
           t.textContent = m.type;
           const w = document.createElement("div");
           w.className = "who";
-          const label = (m.from ?? "").split(".")[0];
-          w.innerHTML = `<b>${label}</b> <span>${describe(m)}</span>`;
+          // `from` and the body come off a public HCS topic that anyone can
+          // submit to, so nothing here may be parsed as HTML.
+          const who = document.createElement("b");
+          who.textContent = (m.from ?? "").split(".")[0];
+          const what = document.createElement("span");
+          what.textContent = describe(m);
+          w.append(who, " ", what);
           const pre = document.createElement("pre");
           pre.textContent = JSON.stringify(m.body);
           w.append(pre);

@@ -12,10 +12,30 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openStore } from "../agentd/src/store/index.js";
+import { liveBus } from "../agentd/src/bus/live.js";
+import "../../scripts/env.js";
 
 const PORT = Number(process.env["PORT"] ?? 4600);
 const here = new URL(".", import.meta.url).pathname;
 const store = openStore();
+
+/**
+ * The dashboard owns no state. HCS is the source of truth (§4.3), so the page
+ * replays the building's whole topic into a fresh cache on boot and then polls
+ * for new messages — which is why it can show a deal it never saw happen, and
+ * why every message it displays has been signature-checked on the way in.
+ */
+const bus = liveBus({ store });
+const ready = bus
+  .rebuild()
+  .then(({ accepted, drops }) => {
+    console.log(`replayed ${accepted.length} messages from HCS; dropped ${JSON.stringify(drops)}`);
+    bus.subscribe(() => {}, 3_000);
+  })
+  .catch((err: unknown) => {
+    // A dead mirror node must not take the page down: it serves what it has.
+    console.error(`replay failed — serving an empty cache: ${String(err)}`);
+  });
 
 const json = (body: unknown): [number, Record<string, string>, string] => [
   200,
@@ -27,6 +47,7 @@ const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", `http://localhost:${PORT}`);
   void (async () => {
     try {
+      await ready;
       if (url.pathname === "/") {
         const html = await readFile(join(here, "index.html"), "utf8");
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
@@ -84,5 +105,5 @@ function safeBody(raw: string): unknown {
 
 server.listen(PORT, () => {
   console.log(`HUSH dashboard  http://localhost:${PORT}`);
-  console.log(`reading the same SQLite cache agentd rebuilds from HCS`);
+  console.log(`replaying the building topic from HCS…`);
 });
