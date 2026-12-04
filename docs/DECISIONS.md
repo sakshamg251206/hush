@@ -301,3 +301,32 @@ keeps the anti-replay property: re-submitting an old valid message gets a *fresh
 far from the signed `ts`, so it is still dropped as stale.
 
 ## 4. Nothing here blocks the core idea.
+
+---
+
+## 5. HashScan links return HTTP 404 to every non-browser client. They are not broken.
+
+**VERIFIED (2026-12-05).** Checking the README's links with `curl` showed `404` for all five
+HashScan URLs while `hashscan.io/` itself returned `200` — which looks exactly like a wrong path
+format, and is not.
+
+HashScan is a client-side SPA served as static objects from Google Cloud Storage
+(`server: UploadServer`, `x-goog-*` headers). GCS has no SPA rewrite rule, so any path that is not a
+stored object gets the bucket's 404 fallback — and that fallback **is** the full HashScan
+`index.html`, bundle and all. The browser loads it, the client-side router reads the path and renders
+the right page. A browser `User-Agent` changes nothing, because the status is about the path, not the
+client.
+
+So the status code says nothing about whether an entity exists. The Mirror Node REST API is the
+authority, and it confirms every claim the README makes:
+
+| Entity | Mirror Node says |
+|---|---|
+| topic `0.0.11733955` | exists, messages from sequence 1 |
+| token `0.0.11733952` | `hUSDC`, 6 decimals |
+| schedule `0.0.11734035` | `executed_timestamp` set, `deleted: false` — the unattended settlement |
+| schedule `0.0.11735042` | `executed_timestamp: null`, `deleted: true` — torn up on violation |
+| schedule `0.0.11735049` | `executed_timestamp` set — the replacement that paid the penalty split |
+
+Check links with the Mirror Node (`/api/v1/topics/{id}/messages`, `/tokens/{id}`, `/schedules/{id}`),
+never with an HTTP status against HashScan.
