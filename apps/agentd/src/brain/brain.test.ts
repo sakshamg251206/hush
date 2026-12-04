@@ -1,0 +1,246 @@
+import { describe, expect, it } from "vitest";
+import {
+  BUILDING_RULES,
+  extractJson,
+  FALLBACK_REASONS,
+  leaksContext,
+  persona,
+  planHost,
+  priceRequest,
+  privateTokens,
+  type Brain,
+  type Llm,
+  type Request,
+} from "./index.js";
+
+// No test in this file touches the network: the LLM boundary is one injected
+// function, so every path (good output, bad output, leak, outage) is a stub.
+const stub = (...replies: (string | Error)[]): { brain: Brain; calls: number } => {
+  let i = 0;
+  const llm: Llm = async () => {
+    const r = replies[Math.min(i++, replies.length - 1)];
+    if (r instanceof Error) throw r;
+    return r ?? "";
+  };
+  return {
+    brain: { llm },
+    get calls() {
+      return i;
+    },
+  };
+};
+
+const saturdayNight: Request = {
+  start: "2026-12-05T22:00:00.000Z",
+  end: "2026-12-06T01:00:00.000Z",
+  maxDb: 70,
+  kind: "party",
+};
+
+const f402 = persona("402");
+const input = { request: saturdayNight, flat: f402.profile, rules: BUILDING_RULES, owner: f402.owner };
+
+describe("priceRequest", () => {
+  it("takes a valid model quote as-is", async () => {
+    const { brain } = stub('{"action":"QUOTE","price":400000,"reason":"early start tomorrow"}');
+    const out = await priceRequest(brain, input);
+    expect(out.source).toBe("llm");
+    expect(out.decision).toEqual({
+      action: "QUOTE",
+      price: 400_000,
+      conditions: {},
+      reason: "early start tomorrow",
+    });
+  });
+
+  it("keeps conditions the model asked for", async () => {
+    const { brain } = stub(
+      '{"action":"QUOTE","price":300000,"conditions":{"endBy":"2026-12-06T00:00:00.000Z"},"reason":"fine if it ends earlier"}',
+    );
+    const out = await priceRequest(brain, input);
+    if (out.decision.action !== "QUOTE") throw new Error("expected a quote");
+    expect(out.decision.conditions).toEqual({ endBy: "2026-12-06T00:00:00.000Z" });
+  });
+
+  it("retries once, then falls back", async () => {
+    const s = stub("not json at all");
+    const out = await priceRequest(s.brain, input);
+    expect(s.calls).toBe(2);
+    expect(out.source).toBe("fallback");
+    expect(out.notes).toHaveLength(2);
+    expect(out.decision).toHaveProperty("price", 562_500);
+  });
+
+  it("accepts a good answer on the second attempt", async () => {
+    const s = stub("sorry, I can't do that", '{"action":"DECLINE","reason":"bad night for me"}');
+    const out = await priceRequest(s.brain, input);
+    expect(s.calls).toBe(2);
+    expect(out.source).toBe("llm");
+    expect(out.decision.action).toBe("DECLINE");
+  });
+
+  it("falls back when there is no API key at all, without ever calling out", async () => {
+    const out = await priceRequest({ llm: null }, input);
+    expect(out.source).toBe("fallback");
+    expect(out.notes).toEqual(["no LLM configured"]);
+  });
+
+  it("falls back when the API itself fails", async () => {
+    const out = await priceRequest(stub(new Error("529 overloaded")).brain, input);
+    expect(out.source).toBe("fallback");
+    expect(out.notes.join(" ")).toContain("529");
+  });
+
+  it("rejects a float price — money is integer minor units", async () => {
+    const out = await priceRequest(stub('{"action":"QUOTE","price":400000.5,"reason":"ok"}').brain, input);
+    expect(out.source).toBe("fallback");
+  });
+
+  it("rejects a quote below the flat's own ENS floor", async () => {
+    const out = await priceRequest(stub('{"action":"QUOTE","price":1,"reason":"ok"}').brain, input);
+    expect(out.source).toBe("fallback");
+    expect(out.notes.join(" ")).toContain("below floor");
+  });
+
+  it("rejects a quote on a date the owner blocked and does not allow quotes on", async () => {
+    const out = await priceRequest(stub('{"action":"QUOTE","price":900000,"reason":"ok"}').brain, {
+      ...input,
+      request: { ...saturdayNight, start: "2026-12-07T22:00:00.000Z", end: "2026-12-08T01:00:00.000Z" },
+      owner: { ...f402.owner, allowDndQuotes: false },
+    });
+    expect(out.source).toBe("fallback");
+    expect(out.decision).toEqual({ action: "DECLINE", reason: FALLBACK_REASONS.dndRefuse });
+  });
+
+  it("rejects an unknown action or an extra key", async () => {
+    expect((await priceRequest(stub('{"action":"MAYBE","price":1}').brain, input)).source).toBe("fallback");
+    expect(
+      (await priceRequest(stub('{"action":"DECLINE","reason":"no","price":5}').brain, input)).source,
+    ).toBe("fallback");
+  });
+});
+
+describe("the privacy boundary (§5, §13)", () => {
+  it("tokenises only the identifying parts of the private context", () => {
+    expect(privateTokens("Final exam Sunday 9am, needs to be asleep by 23:00 Saturday.")).toEqual(
+      expect.arrayContaining(["final", "exam", "sunday", "9am", "asleep", "23:00", "saturday"]),
+    );
+    // Words that identify nothing are not worth blocking.
+    expect(privateTokens("works nights")).not.toContain("work");
+  });
+
+  it("flags a reason that restates the owner context", () => {
+    const ctx = f402.owner.context;
+    expect(leaksContext("I have an exam in the morning", ctx)).toBe(true);
+    expect(leaksContext("Need to be asleep by 23:00", ctx)).toBe(true);
+    expect(leaksContext("Sunday is impossible", ctx)).toBe(true);
+    expect(leaksContext("early start tomorrow", ctx)).toBe(false);
+    expect(leaksContext("bad night for me, happy to help if it ends earlier", ctx)).toBe(false);
+  });
+
+  it("is case- and substring-insensitive, so partial echoes are caught too", () => {
+    expect(leaksContext("EXAMS all week", "exam Sunday 9am")).toBe(true);
+  });
+
+  it("drops a leaking model reason and publishes the vetted fallback instead", async () => {
+    const leak = JSON.stringify({
+      action: "QUOTE",
+      price: 500_000,
+      reason: "I have a final exam Sunday 9am",
+    });
+    const out = await priceRequest(stub(leak).brain, input);
+    expect(out.source).toBe("fallback");
+    expect(out.notes.every((n) => n.includes("leaks private owner context"))).toBe(true);
+    // What actually goes on the public topic:
+    expect(Object.values(FALLBACK_REASONS) as string[]).toContain(out.decision.reason);
+    expect(leaksContext(out.decision.reason, f402.owner.context)).toBe(false);
+  });
+
+  it("holds for the host side too", async () => {
+    const host = persona("302");
+    const out = await planHost(
+      stub(
+        JSON.stringify({ action: "CANCEL", reason: "it was a birthday party for a flatmate" }),
+      ).brain,
+      { request: saturdayNight, budget: 1_000_000, quotes: [], owner: host.owner },
+    );
+    expect(out.source).toBe("fallback");
+    expect(leaksContext(out.decision.reason, host.owner.context)).toBe(false);
+  });
+
+  it("never publishes a fallback reason that leaks its own owner's context", () => {
+    // The whole point of the fixed reason set: it is written once, by a human, and
+    // cannot interpolate anything private.
+    for (const p of ["402", "302", "301", "502", "201"].map(persona)) {
+      for (const reason of Object.values(FALLBACK_REASONS)) {
+        expect(leaksContext(reason, p.owner.context)).toBe(false);
+      }
+    }
+  });
+});
+
+describe("planHost", () => {
+  const quotes = [
+    { flat: "402", price: 500_000, floor: 150_000 },
+    { flat: "502", price: 400_000, floor: 220_000 },
+  ];
+  const host = persona("302");
+  const hostInput = { request: saturdayNight, budget: 600_000, quotes, owner: host.owner };
+
+  it("takes a valid plan", async () => {
+    const out = await planHost(
+      stub('{"action":"SHORTEN","end":"2026-12-06T00:00:00.000Z","reason":"ending at midnight instead"}')
+        .brain,
+      hostInput,
+    );
+    expect(out.source).toBe("llm");
+    expect(out.decision).toEqual({
+      action: "SHORTEN",
+      end: "2026-12-06T00:00:00.000Z",
+      reason: "ending at midnight instead",
+    });
+  });
+
+  it("rejects a counter plan that busts the budget", async () => {
+    const out = await planHost(
+      stub('{"action":"COUNTER","counters":[{"flat":"402","price":450000}],"reason":"a bit less please"}')
+        .brain,
+      hostInput,
+    );
+    expect(out.source).toBe("fallback");
+    expect(out.notes.join(" ")).toContain("over budget");
+  });
+
+  it("rejects a counter to a flat that never quoted", async () => {
+    const out = await planHost(
+      stub('{"action":"COUNTER","counters":[{"flat":"999","price":1000}],"reason":"less please"}').brain,
+      hostInput,
+    );
+    expect(out.source).toBe("fallback");
+    expect(out.notes.join(" ")).toContain("never quoted");
+  });
+
+  it("rejects a shortened end outside the requested window", async () => {
+    const out = await planHost(
+      stub('{"action":"SHORTEN","end":"2026-12-06T03:00:00.000Z","reason":"longer actually"}').brain,
+      hostInput,
+    );
+    expect(out.source).toBe("fallback");
+    expect(out.notes.join(" ")).toContain("not inside the requested window");
+  });
+
+  it("falls back to countering down to an equal share", async () => {
+    const out = await planHost({ llm: null }, hostInput);
+    expect(out.decision.action).toBe("COUNTER");
+  });
+});
+
+describe("extractJson", () => {
+  it("survives a fence and a sentence around the object", () => {
+    expect(extractJson('Sure!\n```json\n{"a":1}\n```')).toEqual({ a: 1 });
+  });
+
+  it("throws when there is no object", () => {
+    expect(() => extractJson("I would rather not")).toThrow(/no JSON object/);
+  });
+});

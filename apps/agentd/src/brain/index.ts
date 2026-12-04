@@ -1,0 +1,148 @@
+import { readFileSync } from "node:fs";
+import type { BuildingProfile, FlatProfile } from "@hush/ens";
+import { effectiveFloor } from "../guardrails/index.js";
+import {
+  datesSpanned,
+  quietMinutes,
+  fallbackHostPlan,
+  fallbackQuote,
+  type HostQuote,
+  type Owner,
+  type Request,
+} from "./fallback.js";
+import { extractJson, type Llm } from "./llm.js";
+import { leaksContext } from "./privacy.js";
+import { HostDecision, QuoteDecision } from "./schema.js";
+
+export * from "./fallback.js";
+export * from "./llm.js";
+export * from "./personas.js";
+export * from "./privacy.js";
+export * from "./schema.js";
+
+/** Prompts are files (§5), loaded once. */
+const prompt = (file: string): string =>
+  readFileSync(new URL(`./prompts/${file}`, import.meta.url), "utf8");
+const NEIGHBOUR_PROMPT = prompt("neighbour.md");
+const HOST_PROMPT = prompt("host.md");
+
+/** `llm: null` — no API key, or deliberately offline — means straight to §5.1. */
+export type Brain = { llm: Llm | null };
+
+export type Outcome<D> = {
+  decision: D;
+  source: "llm" | "fallback";
+  /** Why the LLM output was rejected, if it was. Worth showing in the demo feed. */
+  notes: string[];
+};
+
+/**
+ * One LLM attempt, one retry, then the deterministic fallback (§5).
+ *
+ * No backoff, no jitter, no circuit breaker: the spec says one retry, and during a
+ * four-minute demo a second failure should fall through to the formula immediately
+ * rather than stall the negotiation.
+ */
+async function decide<D>(
+  brain: Brain,
+  system: string,
+  user: unknown,
+  validate: (raw: unknown) => D,
+  fallback: () => D,
+): Promise<Outcome<D>> {
+  const notes: string[] = [];
+  if (brain.llm) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const text = await brain.llm({ system, user: JSON.stringify(user) });
+        return { decision: validate(extractJson(text)), source: "llm", notes };
+      } catch (err) {
+        notes.push(`attempt ${attempt}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  } else {
+    notes.push("no LLM configured");
+  }
+  return { decision: fallback(), source: "fallback", notes };
+}
+
+export type NeighbourInput = {
+  request: Request;
+  flat: FlatProfile;
+  rules: BuildingProfile["rules"];
+  owner: Owner;
+};
+
+/** A neighbour agent pricing one REQUEST (§5). */
+export function priceRequest(brain: Brain, input: NeighbourInput): Promise<Outcome<QuoteDecision>> {
+  const { request, flat, rules, owner } = input;
+  const onDnd = datesSpanned(request.start, request.end).some((d) => flat.dnd.includes(d));
+  // The floor only binds on minutes inside this flat's quiet hours (§4.1), so a
+  // free quote for a mid-afternoon window is a valid answer, not a broken one.
+  const floor = effectiveFloor(flat.floor, quietMinutes(request.start, request.end, flat.quiet));
+  return decide(
+    brain,
+    NEIGHBOUR_PROMPT,
+    {
+      request,
+      // The public ENS profile, minus `name`/`agent`/`hedera`/`endpoint`: the model
+      // has no use for addresses and cannot be tricked into quoting them.
+      profile: {
+        quiet: flat.quiet,
+        floor: flat.floor,
+        ceiling: flat.ceiling,
+        dnd: flat.dnd,
+        rep: flat.rep,
+      },
+      rules,
+      owner: { context: owner.context, allowQuotesOnBlockedDates: owner.allowDndQuotes },
+    },
+    (raw) => {
+      const d = QuoteDecision.parse(raw);
+      // The privacy boundary is enforced, not just prompted: a leaked reason is
+      // rejected output, and after the retry the fallback's vetted reason is used.
+      if (leaksContext(d.reason, owner.context)) throw new Error("reason leaks private owner context");
+      if (d.action === "QUOTE") {
+        // A quote the neighbour's own guardrail would refuse is not a quote.
+        if (d.price < floor) throw new Error(`price ${d.price} below floor ${floor}`);
+        if (onDnd && !owner.allowDndQuotes) throw new Error("quoted on a date the owner blocked");
+      }
+      return d;
+    },
+    () => fallbackQuote({ request, flat, rules, owner }),
+  );
+}
+
+export type HostInput = {
+  request: Request;
+  budget: number;
+  quotes: readonly (HostQuote & { conditions?: unknown; reason?: string })[];
+  owner: Owner;
+};
+
+/** The host agent choosing what to do with the quotes it got back (§5). */
+export function planHost(brain: Brain, input: HostInput): Promise<Outcome<HostDecision>> {
+  const { request, budget, quotes, owner } = input;
+  const known = new Set(quotes.map((q) => q.flat));
+  return decide(
+    brain,
+    HOST_PROMPT,
+    { request, budget, quotes, owner: { context: owner.context } },
+    (raw) => {
+      const d = HostDecision.parse(raw);
+      if (leaksContext(d.reason, owner.context)) throw new Error("reason leaks private owner context");
+      if (d.action === "COUNTER") {
+        const unknown = d.counters.filter((c) => !known.has(c.flat));
+        if (unknown.length) throw new Error(`countered flats that never quoted: ${unknown.map((c) => c.flat).join(", ")}`);
+        const total = d.counters.reduce((a, c) => a + c.price, 0)
+          + quotes.filter((q) => !d.counters.some((c) => c.flat === q.flat)).reduce((a, q) => a + q.price, 0);
+        if (total > budget) throw new Error(`counter plan totals ${total}, over budget ${budget}`);
+      }
+      if (d.action === "SHORTEN" && !(d.end > request.start && d.end <= request.end))
+        throw new Error(`shortened end ${d.end} is not inside the requested window`);
+      if (d.action === "MOVE" && !(d.end > d.start)) throw new Error("moved window ends before it starts");
+      return d;
+    },
+    () => fallbackHostPlan({ quotes, budget }),
+  );
+}

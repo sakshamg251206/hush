@@ -271,9 +271,33 @@ against the schedule. Same trick works for `TokenAssociateTransaction` on a thre
 - A just-created schedule **404s for a second or two** before it is indexed. Treat 404 as "not yet",
   not as an error.
 
-### Still unproven (Day 4)
-`ScheduleDeleteTransaction` has not been exercised live. `SCHEDULE_IS_IMMUTABLE` won't bite — the admin
-key is confirmed set and confirmed to be one of the registered signatures — but §7.4's
-delete-then-recreate-with-penalty-split needs its own live check.
+### §7.4 VIOLATION PATH — PROVEN ON TESTNET 2026-12-05
+
+Escrow `0.0.11735037` funded with 150 hUSDC (100 prices + 50 bond) from a 2-of-3 threshold account:
+
+1. default settlement scheduled — `0.0.11735042`, 70→402, 30→301, bond 50→host;
+2. violation detected, `ScheduleDeleteTransaction` **before expiry** → `SUCCESS`, mirror node then
+   reports `deleted: true, executed_timestamp: null`;
+3. penalty settlement scheduled — `0.0.11735049`, 105→402, 45→301, host forfeits the bond;
+4. it **executed on its own** at `1796419530.070008228`. Final balances: escrow 0, 402 +105 hUSDC,
+   301 +45 hUSDC, host nothing.
+
+So the whole §7.2/§7.3/§7.4 design is confirmed end to end: threshold escrow, a default schedule that
+fires unattended, and a delete-and-recreate that redistributes the bond. No design change needed.
+
+API notes for whoever writes `settle/`: `addTokenTransfer` **sums per account**, so a multi-leg split
+is built by adding legs to the pair `tokenTransfer()` returns rather than constructing a transaction
+from scratch (`@hashgraph/sdk` is not a root dependency, only `packages/hedera`'s). Associating a
+threshold-keyed account needs one explicit member key — the operator's own signature supplies the
+second of the two.
+
+### Freshness is judged against **consensus** time, not the local clock
+
+CLAUDE.md §4.2 said `verify` rejects any `ts` more than 5 minutes from now. Read as the *local* clock
+that makes §4.3's `rebuild()` impossible: replaying the topic from sequence 1 would reject every
+historical message and produce an empty cache. `bus/poll()` therefore passes the mirror node's
+**consensus timestamp** as `now`. That is the better clock anyway — the network's, not ours — and it
+keeps the anti-replay property: re-submitting an old valid message gets a *fresh* consensus timestamp
+far from the signed `ts`, so it is still dropped as stale.
 
 ## 4. Nothing here blocks the core idea.

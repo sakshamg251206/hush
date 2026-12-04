@@ -1,0 +1,34 @@
+{
+  "name": "@hush/agentd",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./brain": {
+      "types": "./src/brain/index.ts",
+      "default": "./src/brain/index.ts"
+    },
+    "./guardrails": {
+      "types": "./src/guardrails/index.ts",
+      "default": "./src/guardrails/index.ts"
+    }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@hush/ens": "workspace:*",
+    "@hush/hedera": "workspace:*",
+    "@hush/protocol": "workspace:*",
+    "better-sqlite3": "^13.2.0",
+    "viem": "^2.21.55",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0"
+  }
+}

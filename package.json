@@ -12,7 +12,9 @@
     "check-env": "tsx scripts/check-env.ts",
     "setup:hedera": "tsx scripts/setup-hedera.ts",
     "setup:ens": "tsx scripts/setup-ens.ts",
-    "setup:uniswap": "tsx scripts/setup-uniswap.ts"
+    "setup:uniswap": "tsx scripts/setup-uniswap.ts",
+    "smoke:bus": "tsx scripts/bus-smoke.ts",
+    "smoke:brain": "tsx scripts/brain-smoke.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
@@ -28,6 +30,9 @@
     ]
   },
   "dependencies": {
-    "@hush/hedera": "workspace:*"
+    "@hush/hedera": "workspace:*",
+    "@hush/protocol": "workspace:*",
+    "@hush/ens": "workspace:*",
+    "@hush/agentd": "workspace:*"
   }
 }

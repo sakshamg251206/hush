@@ -132,7 +132,7 @@ Building name records (live: **`hush-skyline.eth`**): `hush.topic` (HCS topic ID
 **Flat subnames (decided — `docs/DECISIONS.md` §1d):** subnames are **resolver records** (ENSIP-10 wildcard) under one registered building name, not tokenised subnames. Record setters take a DNS-encoded name (`toHex(packetToBytes(normalize(name)))`), not a namehash; batch with `multicall(bytes[])`.
 
 ### 4.2 Bus messages (HCS topic per building) — `packages/protocol`
-All messages: `{ v:1, type, dealId, from, to?, ts, body, sig }`. `from` is an ENS name; `sig` is the agent's EVM signature over the canonical JSON (verify against `hush.agent`). Reject unsigned or mismatched messages. **Anti-replay:** `to` is required on the directed types (`QUOTE`/`COUNTER`/`ACCEPT`/`DECLINE`) and `verify(raw, agent, { as })` rejects one addressed to anybody but `as`; `verify` rejects any `ts` more than 5 minutes from now; and `bus/` drops a message whose `messageId()` (keccak of the signed content, **not** of the malleable `sig` bytes) it has already stored (HCS is public and append-only, so a valid old message can always be re-submitted).
+All messages: `{ v:1, type, dealId, from, to?, ts, body, sig }`. `from` is an ENS name; `sig` is the agent's EVM signature over the canonical JSON (verify against `hush.agent`). Reject unsigned or mismatched messages. **Anti-replay:** `to` is required on the directed types (`QUOTE`/`COUNTER`/`ACCEPT`/`DECLINE`) and `verify(raw, agent, { as })` rejects one addressed to anybody but `as`; `verify` rejects any `ts` more than 5 minutes from the **consensus timestamp** of the message that carried it — not the local clock, or §4.3's replay-from-sequence-1 rebuild would reject all history; a replayed old message still arrives with a fresh consensus time and is still dropped; and `bus/` drops a message whose `messageId()` (keccak of the signed content, **not** of the malleable `sig` bytes) it has already stored (HCS is public and append-only, so a valid old message can always be re-submitted).
 
 | type | from → to | body |
 |---|---|---|
@@ -223,40 +223,45 @@ Host agent finds neighbours only via ENS: building record `hush.flats` (or subna
 
 ## 10. Build plan & checklist
 
-Today is Fri Dec 4 (IST). **Confirm the exact submission deadline in the ETHGlobal dashboard and write it here:** `DEADLINE = ________`.
+**DEADLINE = Sat 6 Dec 2026, 10:00 IST.** Set 05:00 IST Dec 6 as the hard freeze: nothing new after
+that, only the video and the submission form. The original Dec-10 six-day plan below is void; what
+follows replaces it.
 
-**Day 1 — Sat Dec 5: foundations**
-- [x] Monorepo (pnpm 12, Node 25, tsc -b project refs, vitest), `.env.example`
-- [x] ENSv2 / Uniswap v4 / Hedera HIP-423 decisions recorded in `docs/DECISIONS.md`
-- [ ] `docs/TRACKS.md` filled from the prize page
-- [x] `setup-hedera.ts`: accounts, hUSDC `0.0.11733952`, HCS topic `0.0.11733955` — HashScan links printed; **`waitForExpiry` schedule confirmed executing on its own** (see `docs/DECISIONS.md` §3)
-- [x] `packages/protocol` schemas + canonical JSON + sign/verify + 7 tests
+### Where we actually are (05:00-ish Dec 5)
 
-**Day 2 — Sun Dec 6: identity & bus**
-- [x] `setup-ens.ts`: **`hush-skyline.eth`** + 5 flats + records + agent delegation (idempotent, ran twice)
-- [x] Agent updates its own `hush.rep` with its own key — tx `0xe3faba7b…25d7c8`, read back and confirmed
-- [ ] `agentd`: HCS publish/subscribe via Mirror Node; message signature checks
-- [ ] Discovery: host agent lists neighbours from ENS only
+Days 1, 2 and 4 of the old plan are **done and verified on chain** — see `docs/DECISIONS.md`:
+protocol + schemas + sign/verify, Hedera (HCS bus, hUSDC, threshold escrow, a scheduled settlement
+that executed unattended), ENSv2 (`hush-skyline.eth`, 5 flats, agent-key record writes), Uniswap v4
+(our own pool, a live payout swap to an ENS-resolved address). 98 tests, typecheck clean, pushed.
 
-**Day 3 — Mon Dec 7: negotiation**
-- [ ] Brain prompts + zod output + deterministic fallback
-- [ ] Guardrails module + unit tests for every rule
-- [ ] Full REQUEST → QUOTE → COUNTER → ACCEPT loop between 5 demo personas, all on HCS
+**The product does not exist yet.** Everything above is plumbing that works. What remains is the part
+judges actually see.
 
-**Day 4 — Tue Dec 8: money**
-- [ ] Escrow + scheduled default settlement (`waitForExpiry`) executes on its own
-- [ ] Violation path: delete + recreate schedule with penalty split
-- [x] Uniswap payout leg on Sepolia for the flat whose `hush.payout` asks for ETH — pool `0xe8c92ce4…` seeded, **live swap delivered ETH to 402's ENS-resolved address** (tx `0x1caffa90…`), 14 bps on a 500 hUSDC payout
-- [ ] `SETTLED` message links both chains
+### Priority order — if time runs out, it runs out from the bottom
 
-**Day 5 — Wed Dec 9: product**
-- [ ] Web: flat dashboard, request form, live negotiation feed, approve-above-cap, meter (real + simulated), settlement view with HashScan/Etherscan links
-- [ ] `demo-run.ts` runs the whole story in < 4 minutes, reliably, 3 times in a row
+1. **`demo-run.ts` end to end, headless.** REQUEST → quotes → counter → accept → escrow → scheduled
+   settlement → simulated violation → recompute → payout (one leg via Uniswap) → `hush.rep` updated.
+   All on the live topic, all with explorer links. **This is the submission.** A working script plus
+   explorer links is a defensible entry; a pretty UI with no settlement is not.
+2. **`apps/agentd` settle/** — escrow, schedule, delete-and-recreate on violation. The only Hedera
+   behaviour still unproven (`ScheduleDeleteTransaction` before expiry); prove it early, it is the
+   one thing that could force a design change.
+3. **Thin web UI** — negotiation feed + settlement view + the meter's "simulate party" slider,
+   reading from the store. One page, no auth, no polish. Enough that the video shows a product.
+4. **README + 4-minute video + ETHGlobal submission.** Non-negotiable: an unsubmitted project scores
+   zero. Reserve the last 3 hours for this and do not spend them coding.
+5. `docs/TRACKS.md` — fill from the prize page; needs the ETHGlobal login.
 
-**Day 6 — Thu Dec 10: ship**
-- [ ] README (problem, how it works, architecture diagram, track mapping, trust assumptions, how to run)
-- [ ] Demo video < 5 min (script in §12)
-- [ ] Public GitHub repo, submit on ETHGlobal, every track's requirement ticked in `docs/TRACKS.md`
+### Cuts, decided now rather than at 04:00
+
+- **No real microphone path.** §8's Web Audio capture is cut; the simulated meter feeds the same
+  `READING` pipeline, and the README says so plainly. The violation logic is identical either way.
+- **No reverse flow, no recurring deals, no reputation-weighted quotes, no multi-building.** All
+  stretch; all out.
+- **No approve-above-cap UI.** The guardrail returns `needs-human` and the demo script auto-approves
+  with a printed line saying a human would decide here. The *rule* is what matters and it is tested.
+- **One building, five flats, one deal** in the demo. Narrowing the story is not a weakness.
+- The 0.02 ETH stranded in the abandoned 0.30% pool stays stranded.
 
 **Stretch (only if all of the above is done):** reverse flow (pay for quiet); recurring deals ("band practice every Tuesday"); reputation-weighted quotes; multiple buildings.
 
