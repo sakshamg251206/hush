@@ -110,7 +110,7 @@ const envelope = {
  * cannot be lifted off the public topic and replayed as if it were addressed to
  * a different host — the recipient checks `to` against its own name.
  */
-const directed = new Set<MessageType>(["QUOTE", "COUNTER", "ACCEPT", "DECLINE"]);
+export const DIRECTED = new Set<MessageType>(["QUOTE", "COUNTER", "ACCEPT", "DECLINE"]);
 
 /** One zod schema per message type, each with its own literal `type`. */
 export const Message = z.discriminatedUnion(
@@ -119,7 +119,7 @@ export const Message = z.discriminatedUnion(
     z
       .object({
         ...envelope,
-        to: directed.has(type as MessageType) ? EnsName : EnsName.optional(),
+        to: DIRECTED.has(type as MessageType) ? EnsName : EnsName.optional(),
         type: z.literal(type),
         body,
       })

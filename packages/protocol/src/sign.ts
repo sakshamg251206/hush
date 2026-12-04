@@ -1,6 +1,6 @@
 import { privateKeyToAccount } from "viem/accounts";
-import { recoverMessageAddress, getAddress, type Hex } from "viem";
-import { Message, type Unsigned } from "./messages.js";
+import { recoverMessageAddress, getAddress, keccak256, toHex, type Hex } from "viem";
+import { DIRECTED, Message, type MessageType, type Unsigned } from "./messages.js";
 
 /**
  * Deterministic JSON: object keys sorted recursively, no whitespace.
@@ -14,6 +14,16 @@ export function canonical(value: unknown): string {
     .filter(([, v]) => v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : 1));
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+}
+
+/**
+ * Stable id of a message: keccak of the signed *content*, not of the signature.
+ * ECDSA signatures are malleable, so two different `sig` bytes can carry the
+ * same content — the bus de-duplicates on this, never on `sig`.
+ */
+export function messageId(msg: Unsigned | Message): Hex {
+  const { sig, ...unsigned } = msg as Message;
+  return keccak256(toHex(canonical(unsigned)));
 }
 
 export async function sign(msg: Unsigned, agentPrivateKey: Hex): Promise<Message> {
@@ -31,22 +41,29 @@ export const MAX_SKEW_MS = 5 * 60_000;
  * record resolved from ENS for `msg.from` — a message signed by anyone else is
  * dropped, which is what stops a flat from quoting on its neighbour's behalf.
  *
- * `now` is injectable for tests. Freshness is checked here; **de-duplication is
- * the bus's job** — HCS is a public append-only topic, so anyone can re-submit a
- * valid old message verbatim and it arrives with a fresh sequence number. The
- * bus drops a message whose `sig` it has already stored.
+ * `as` is the local agent's own ENS name: a directed message addressed to
+ * someone else is rejected, so a quote cannot be lifted off the public topic and
+ * replayed at a different host. Pass it whenever the caller has a name.
+ *
+ * Freshness is checked here; **de-duplication is the bus's job** — HCS is a
+ * public append-only topic, so anyone can re-submit a valid old message verbatim
+ * and it arrives with a fresh sequence number. The bus drops a message whose
+ * `messageId()` it has already stored.
  */
 export async function verify(
   raw: unknown,
   expectedAgent: string,
-  now: number = Date.now(),
+  opts: { now?: number; as?: string } = {},
 ): Promise<Verified> {
+  const now = opts.now ?? Date.now();
   const parsed = Message.safeParse(raw);
   if (!parsed.success) return { ok: false, error: `schema: ${parsed.error.issues[0]?.message ?? "invalid"}` };
   const msg = parsed.data as Message;
   const skew = now - Date.parse(msg.ts);
   if (Math.abs(skew) > MAX_SKEW_MS)
     return { ok: false, error: `freshness: ts is ${Math.round(skew / 1000)}s off` };
+  if (opts.as !== undefined && DIRECTED.has(msg.type as MessageType) && msg.to !== opts.as)
+    return { ok: false, error: `recipient: addressed to ${msg.to}, not ${opts.as}` };
   const { sig, ...unsigned } = msg;
   let signer: string;
   try {
