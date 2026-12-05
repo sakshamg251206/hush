@@ -29,6 +29,8 @@ const fail = (m: string) => {
   results.push(`  FAIL  ${m}`);
 };
 const pass = (m: string) => results.push(`  ok    ${m}`);
+/** Not a failure: the run still works, but it works in a weaker way worth seeing. */
+const warn = (m: string) => results.push(`  warn  ${m}`);
 
 // --- Sepolia ---
 const client = createPublicClient({ chain: sepolia, transport: http(need("SEPOLIA_RPC_URL")) });
@@ -80,8 +82,33 @@ need("HEDERA_OPERATOR_KEY");
 // Ask the API rather than guess from the prefix: Console issues several key
 // shapes (sk-ant-api…, sk-ant-usr…) and they all authenticate the same way.
 // Only the server knows whether this key works and has credit.
-const anthropic = need("ANTHROPIC_API_KEY");
-if (!anthropic.startsWith("sk-ant-")) fail("ANTHROPIC_API_KEY does not start sk-ant-");
+// An LLM key is optional — no key means the deterministic fallback (§5.1) prices
+// every quote, which is a supported state. But it is a weaker demo, so say so
+// rather than passing silently.
+const anthropic = process.env["ANTHROPIC_API_KEY"] ?? "";
+const llmBase = (process.env["HUSH_LLM_BASE_URL"] ?? "").replace(/\/$/, "");
+const llmKey = process.env["HUSH_LLM_KEY"] ?? "";
+const llmModel = process.env["HUSH_LLM_MODEL"] ?? "";
+if (!anthropic && !llmKey) {
+  warn(
+    "no LLM key set — every price will come from the deterministic fallback (§5.1). " +
+      "Set ANTHROPIC_API_KEY, or HUSH_LLM_BASE_URL + HUSH_LLM_KEY + HUSH_LLM_MODEL.",
+  );
+} else if (llmKey && !anthropic) {
+  if (!llmBase || !llmModel) {
+    fail("HUSH_LLM_KEY is set but HUSH_LLM_BASE_URL or HUSH_LLM_MODEL is missing");
+  } else {
+    // Ask the provider rather than trust the id: a renamed model is a 404 at the
+    // worst moment, and `scripts/llm-models.ts` exists precisely to avoid that.
+    const res = await fetch(`${llmBase}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${llmKey}` },
+      body: JSON.stringify({ model: llmModel, max_tokens: 8, messages: [{ role: "user", content: "ping" }] }),
+    });
+    if (res.ok) pass(`HUSH_LLM_KEY works — ${llmBase} answered as ${llmModel}`);
+    else fail(`${llmBase} rejected ${llmModel}: HTTP ${res.status} — ${(await res.text()).slice(0, 160)}`);
+  }
+} else if (!anthropic.startsWith("sk-ant-")) fail("ANTHROPIC_API_KEY does not start sk-ant-");
 else {
   const res = await fetch("https://api.anthropic.com/v1/models?limit=1", {
     headers: { "x-api-key": anthropic, "anthropic-version": "2023-06-01" },

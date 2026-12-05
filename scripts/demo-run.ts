@@ -163,9 +163,13 @@ async function main(): Promise<void> {
 
   // ---- 3. the neighbours price it ---------------------------------------
   step(3, "Each agent prices its own owner's peace and quiet");
-  const brain: Brain = { llm: null }; // replaced below if the API is usable
-  const { anthropicLlm } = await import("../apps/agentd/src/brain/llm.js");
-  brain.llm = anthropicLlm({ apiKey: process.env["ANTHROPIC_API_KEY"] });
+  // Anthropic if its key is set, else any OpenAI-compatible provider, else the
+  // deterministic fallback. Printed, because which one answered changes what the
+  // demo is entitled to claim.
+  const { pickLlm } = await import("../apps/agentd/src/brain/llm.js");
+  const picked = pickLlm();
+  const brain: Brain = { llm: picked.llm };
+  line(`   brain: ${picked.source}`);
 
   type Quoted = { label: string; price: number; reason: string; source: string };
   /**

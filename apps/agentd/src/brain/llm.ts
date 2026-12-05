@@ -34,6 +34,59 @@ export function anthropicLlm(opts: { apiKey?: string | undefined; model?: string
 }
 
 /**
+ * Any OpenAI-compatible chat endpoint, over plain `fetch` — no SDK, no new
+ * dependency. Groq, Google's Gemini compatibility layer, OpenRouter and Cerebras
+ * all speak this shape, so "which provider" is a base URL rather than a client.
+ *
+ * Model ids differ per provider and change often, so there is no default: set
+ * HUSH_LLM_MODEL to one `scripts/llm-models.ts` printed from your own key.
+ *
+ * `null` when no key is set — the same supported state as `anthropicLlm`.
+ */
+export function openaiLlm(
+  opts: { apiKey?: string | undefined; baseUrl?: string | undefined; model?: string | undefined } = {},
+): Llm | null {
+  const apiKey = opts.apiKey ?? process.env["HUSH_LLM_KEY"];
+  const baseUrl = (opts.baseUrl ?? process.env["HUSH_LLM_BASE_URL"] ?? "").replace(/\/$/, "");
+  const model = opts.model ?? process.env["HUSH_LLM_MODEL"];
+  if (!apiKey || !baseUrl || !model) return null;
+  return async ({ system, user }) => {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        max_tokens: 512,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+      }),
+    });
+    if (!res.ok) throw new Error(`${baseUrl} returned HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const text = body.choices?.[0]?.message?.content;
+    if (typeof text !== "string") throw new Error(`no message content in reply from ${baseUrl}`);
+    return text.trim();
+  };
+}
+
+/**
+ * Whichever brain this machine is actually configured for. Anthropic wins when
+ * its key is present because the prompts were written against it; otherwise any
+ * OpenAI-compatible provider; otherwise `null` and the deterministic fallback
+ * (§5.1) prices every quote. The demo prints which of the three it got, so a
+ * judge is never told an agent reasoned when a formula did the work.
+ */
+export function pickLlm(): { llm: Llm | null; source: string } {
+  const anthropic = anthropicLlm();
+  if (anthropic) return { llm: anthropic, source: `Anthropic ${DEFAULT_MODEL}` };
+  const openai = openaiLlm();
+  if (openai) return { llm: openai, source: `${process.env["HUSH_LLM_BASE_URL"]} ${process.env["HUSH_LLM_MODEL"]}` };
+  return { llm: null, source: "deterministic fallback (§5.1) — no LLM key set" };
+}
+
+/**
  * Pull the JSON object out of a model reply. Models wrap JSON in fences or a
  * sentence often enough that failing on it would waste the one retry we allow.
  */
