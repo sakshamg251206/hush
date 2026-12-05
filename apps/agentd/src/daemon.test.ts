@@ -255,3 +255,60 @@ describe("the rate limit does not wait for the mirror node", () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("an accusation is made once", () => {
+  /**
+   * Two READINGs delivered in one mirror-node batch each decided from a cached
+   * log that could not yet show the other's VIOLATION, so 402 published the
+   * same accusation twice (seq 892, 893). The duplicate is not harmless: it is
+   * a second public claim that a neighbour broke a deal.
+   */
+  const violation = (dealId: string): Intent => ({
+    kind: "publish",
+    why: "my own meter is part of the evidence",
+    msg: {
+      v: 1,
+      type: "VIOLATION",
+      dealId,
+      from: `402.${B}`,
+      ts: new Date().toISOString(),
+      body: { rule: "above-maxdb", evidence: ["r1"], penalty: 1 },
+    } as never,
+  });
+
+  it("the second VIOLATION for a deal is not sent", async () => {
+    const { publish, daemon } = harness();
+    const agent = { config: config("302"), key: `0x${"1".repeat(64)}` as const };
+    await daemon.perform(agent, [violation("d1")]);
+    await daemon.perform(agent, [violation("d1")]);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("but a different deal still gets one", async () => {
+    const { publish, daemon } = harness();
+    const agent = { config: config("302"), key: `0x${"1".repeat(64)}` as const };
+    await daemon.perform(agent, [violation("d1"), violation("d2")]);
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed publish may be retried — only a sent one is blocked", async () => {
+    const { publish, daemon } = harness();
+    const agent = { config: config("302"), key: `0x${"1".repeat(64)}` as const };
+    publish.mockRejectedValueOnce(new Error("hedera said no"));
+    await expect(daemon.perform(agent, [violation("d1")])).rejects.toThrow(/hedera said no/);
+    await daemon.perform(agent, [violation("d1")]);
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("an ordinary message type is never deduplicated", async () => {
+    const { publish, daemon } = harness();
+    const agent = { config: config("302"), key: `0x${"1".repeat(64)}` as const };
+    const quote: Intent = {
+      kind: "publish",
+      why: "priced it",
+      msg: { v: 1, type: "QUOTE", dealId: "d1", from: `402.${B}`, to: `302.${B}`, ts: new Date().toISOString(), body: { price: 1, currency: "USDC", reason: "early start" } } as never,
+    };
+    await daemon.perform(agent, [quote, quote]);
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+});

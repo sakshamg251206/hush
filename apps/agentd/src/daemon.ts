@@ -57,6 +57,23 @@ export function createDaemon(deps: DaemonDeps) {
    * only closes the few seconds in which it cannot yet have the answer.
    */
   const askedAt = new Map<string, number>();
+
+  /**
+   * What this process has already put on the topic, for the message types that
+   * are once per deal.
+   *
+   * The only record that one went out is HCS, and a mirror-node poll cannot
+   * show it for a few seconds. Two READINGs arriving in one batch therefore
+   * each saw a log with no VIOLATION on it and each published one — seq 892 and
+   * 893 on the live topic, the same accusation twice. Same shape as the
+   * rate-limit race above, and the same fix: a note taken inside the serialised
+   * section rather than a re-read of a cache that cannot know yet.
+   *
+   * Marked before the submission and dropped again if it fails, so a lost
+   * publish can still be retried but a duplicate cannot be sent.
+   */
+  const published = new Set<string>();
+  const ONCE_PER_DEAL = new Set(["ESCROWED", "VIOLATION", "SETTLED"]);
   /**
    * One thing at a time, for the whole process. Bus messages and owner
    * approvals both end in intents that can move money, so they share a queue:
@@ -74,7 +91,21 @@ export function createDaemon(deps: DaemonDeps) {
       if (intent.kind === "note") {
         log(`${agent.config.name}: ${intent.line}`);
       } else if (intent.kind === "publish") {
-        const res = await deps.bus.publish(intent.msg as Unsigned, agent.key);
+        const once = `${intent.msg.type}:${intent.msg.dealId}`;
+        if (ONCE_PER_DEAL.has(intent.msg.type)) {
+          if (published.has(once)) {
+            log(`${agent.config.name}: ${intent.msg.type} for ${intent.msg.dealId} is already on the topic — not sending a second`);
+            continue;
+          }
+          published.add(once);
+        }
+        let res;
+        try {
+          res = await deps.bus.publish(intent.msg as Unsigned, agent.key);
+        } catch (err) {
+          published.delete(once);
+          throw err;
+        }
         const to = (intent.msg as { to?: string }).to;
         log(`${agent.config.name} → ${intent.msg.type}${to ? ` to ${to}` : ""} (${intent.why})  seq ${res.sequenceNumber}`);
       } else if (intent.kind === "needs-human") {
