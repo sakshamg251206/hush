@@ -62,6 +62,19 @@ CREATE TABLE IF NOT EXISTS schedules (
   created_ts  TEXT NOT NULL
 );
 
+-- Deals this host has begun to fund. Written **before** any money moves, so a
+-- crash between opening an escrow and announcing it cannot lead to a second
+-- escrow on restart: the money is already gone and HCS does not know, which is
+-- exactly the case a replay of the topic cannot tell us about.
+--
+-- Deliberately not cleared by rebuild(), for the same reason 'publications' is
+-- not: it records our own irreversible acts, not the public record.
+CREATE TABLE IF NOT EXISTS escrows (
+  deal_id    TEXT PRIMARY KEY,
+  account    TEXT,
+  started_ts TEXT NOT NULL
+);
+
 -- Our own submissions. Kept apart from 'messages' so it never moves the poll
 -- cursor: the published message is still ingested from the mirror node like
 -- everybody else's. The Hedera tx id lives only here (it is not in the payload).
@@ -247,12 +260,51 @@ export function openStore(file = ":memory:") {
     }
   }
 
+  /**
+   * Claim the exclusive right to fund this deal. Returns false if anybody —
+   * another message in the same poll batch, an owner approving twice, or this
+   * process before it last died — already claimed it.
+   *
+   * The guard is the primary key, so the check and the claim are one atomic
+   * statement. A `SELECT` followed by an `INSERT` would leave exactly the gap
+   * this exists to close, and the cost of losing that race is a second escrow
+   * account funded with real money that nothing will ever pay out.
+   */
+  function claimEscrow(dealId: string): boolean {
+    const res = db
+      .prepare(`INSERT OR IGNORE INTO escrows (deal_id, started_ts) VALUES (?, ?)`)
+      .run(dealId, new Date().toISOString());
+    return res.changes === 1;
+  }
+
+  /** Record where the money went, once it has. */
+  function noteEscrow(dealId: string, account: string): void {
+    db.prepare(`UPDATE escrows SET account = ? WHERE deal_id = ?`).run(account, dealId);
+  }
+
+  /** Give the claim back when funding failed before anything moved. */
+  function releaseEscrow(dealId: string): void {
+    db.prepare(`DELETE FROM escrows WHERE deal_id = ? AND account IS NULL`).run(dealId);
+  }
+
   function setStatus(dealId: string, status: string): void {
     db.prepare(`UPDATE deals SET status = ? WHERE deal_id = ?`).run(status, dealId);
   }
 
   return {
     /** Exclusive cursor for the next mirror-node fetch. 0 means a cold cache. */
+    claimEscrow,
+    noteEscrow,
+    releaseEscrow,
+    /** What this host has funded, for operators and for recovery after a crash. */
+    escrows(): { deal_id: string; account: string | null; started_ts: string }[] {
+      return db.prepare(`SELECT deal_id, account, started_ts FROM escrows ORDER BY started_ts`).all() as {
+        deal_id: string;
+        account: string | null;
+        started_ts: string;
+      }[];
+    },
+
     lastSeq(): number {
       return (db.prepare(`SELECT max(seq) AS s FROM messages`).get() as { s: number | null }).s ?? 0;
     },

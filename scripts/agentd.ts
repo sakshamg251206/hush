@@ -106,26 +106,42 @@ const daemon = createDaemon({
    * signed before anybody goes to bed.
    */
   escrow: async ({ dealId, host, prices }) => {
+    // The daemon has already claimed this deal exclusively; this callback is
+    // only ever reached once per dealId, and hands the claim back if it fails
+    // before anything is spent.
     const label = host.split(".")[0] ?? "";
     const settle = settlementFor(label);
     const deal = store.deal(dealId);
-    if (!deal) throw new Error(`${dealId} is not in the local cache, so its end time is unknown`);
+    if (!deal) {
+      store.releaseEscrow(dealId);
+      throw new Error(`${dealId} is not in the local cache, so its end time is unknown`);
+    }
 
-    const awards: Award[] = await Promise.all(
-      prices.map(async (p) => {
-        const profile = await directory.profileOf(p.flat);
-        return { flat: p.flat, hederaAccount: profile.hedera, amount: p.price, payout: profile.payout, address: profile.agent };
-      }),
-    );
-    // §6, and not a formality: re-resolve every recipient and refuse the lot if
-    // one has moved since it agreed.
-    settle.checkRecipients(
-      awards,
-      Object.fromEntries(awards.map((a) => [a.flat, a.hederaAccount])),
-    );
-
-    const total = prices.reduce((s, p) => s + p.price, 0);
-    const escrow = await settle.openEscrow(dealId, total);
+    /**
+     * Everything up to the transfer can fail without costing anything, so the
+     * claim is handed back and the deal may be funded later. Once `openEscrow`
+     * returns, the money has left the host's account and the claim is kept
+     * whatever happens next — a stranded claim is an operator's problem, a
+     * second escrow is a lost balance.
+     */
+    let escrow;
+    let awards: Award[];
+    try {
+      awards = await Promise.all(
+        prices.map(async (p) => {
+          const profile = await directory.profileOf(p.flat);
+          return { flat: p.flat, hederaAccount: profile.hedera, amount: p.price, payout: profile.payout, address: profile.agent };
+        }),
+      );
+      // §6, and not a formality: re-resolve every recipient and refuse the lot
+      // if one has moved since it agreed.
+      settle.checkRecipients(awards, Object.fromEntries(awards.map((a) => [a.flat, a.hederaAccount])));
+      escrow = await settle.openEscrow(dealId, prices.reduce((s, p) => s + p.price, 0));
+    } catch (e) {
+      store.releaseEscrow(dealId);
+      throw e;
+    }
+    store.noteEscrow(dealId, escrow.account.toString());
     console.log(`   escrow ${escrow.account.toString()}  https://hashscan.io/testnet/account/${escrow.account.toString()}`);
 
     const endsIn = Math.round((Date.parse(deal.end_ts) - Date.now()) / 1000);

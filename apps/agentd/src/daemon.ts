@@ -39,6 +39,17 @@ export function createDaemon(deps: DaemonDeps) {
   const log = deps.log ?? ((l: string) => console.log(l));
   const now = deps.now ?? (() => Date.now());
   const pending = new Map<string, Pending>();
+  /**
+   * One thing at a time, for the whole process. Bus messages and owner
+   * approvals both end in intents that can move money, so they share a queue:
+   * two of them deciding at once is how one deal gets funded twice.
+   */
+  let queue: Promise<unknown> = Promise.resolve();
+  const serialise = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = queue.then(work, work);
+    queue = next.catch(() => {});
+    return next;
+  };
 
   const perform = async (agent: { config: AgentConfig; key: Hex }, intents: Intent[]): Promise<void> => {
     for (const intent of intents) {
@@ -66,8 +77,30 @@ export function createDaemon(deps: DaemonDeps) {
           log(`${agent.config.name}: would escrow ${intent.dealId} but this process cannot move money`);
           continue;
         }
+        /**
+         * Exactly one escrow per deal, decided here because this is the line
+         * the money crosses.
+         *
+         * The reactor's own guard is the ESCROWED message on the topic, which
+         * only exists after a publish and a poll — seconds in which a second
+         * ACCEPT, or an owner approving twice, would fund a second escrow
+         * account with real money that nothing will ever pay out. The claim is
+         * a single atomic INSERT and it outlives the process, so a crash
+         * between moving the money and announcing it cannot fund it again.
+         */
+        if (!deps.store.claimEscrow(intent.dealId)) {
+          log(`${agent.config.name}: ${intent.dealId} is already funded or being funded — not opening a second escrow`);
+          continue;
+        }
         log(`${agent.config.name}: funding ${intent.dealId} (${intent.why})`);
-        await deps.escrow({ dealId: intent.dealId, host: agent.config.name, prices: intent.prices });
+        try {
+          await deps.escrow({ dealId: intent.dealId, host: agent.config.name, prices: intent.prices });
+        } catch (e) {
+          // `escrow` hands the claim back itself if nothing was spent; if it
+          // did not, the claim stands and this deal needs a person.
+          log(`${agent.config.name}: funding ${intent.dealId} failed — ${String(e)}`);
+          throw e;
+        }
       }
     }
   };
@@ -91,18 +124,24 @@ export function createDaemon(deps: DaemonDeps) {
   };
 
   return {
+    /** Exposed for tests: the only path by which an intent becomes an action. */
+    perform,
     pending: (): Pending[] => [...pending.values()],
 
     /** A person said yes. Publish exactly what the guardrail held back. */
-    async approve(dealId: string, flat: string): Promise<boolean> {
-      const key = `${dealId}:${flat}`;
-      const held = pending.get(key);
-      const agent = deps.agents.find((a) => a.config.name === flat);
-      if (!held || !agent) return false;
-      pending.delete(key);
-      log(`${flat}: owner approved ${dealId}`);
-      await perform(agent, held.resume);
-      return true;
+    approve(dealId: string, flat: string): Promise<boolean> {
+      return serialise(async () => {
+        const key = `${dealId}:${flat}`;
+        const held = pending.get(key);
+        const agent = deps.agents.find((a) => a.config.name === flat);
+        // Deleted before the work, not after: an owner who types approve twice
+        // must not have the held intents performed twice.
+        if (!held || !agent) return false;
+        pending.delete(key);
+        log(`${flat}: owner approved ${dealId}`);
+        await perform(agent, held.resume);
+        return true;
+      });
     },
 
     /** A person said no. The deal simply does not happen; nothing is published. */
@@ -119,11 +158,11 @@ export function createDaemon(deps: DaemonDeps) {
       const replayed = await deps.bus.rebuild();
       log(`replayed ${replayed.accepted.length} messages; drops ${JSON.stringify(replayed.drops)}`);
       log(`running ${deps.agents.map((a) => a.config.name).join(", ")}`);
-      let busy = Promise.resolve();
       return deps.bus.subscribe((msg) => {
-        // Serialised: two messages arriving in one poll must not both decide
-        // "nobody has answered yet" and publish two quotes for one request.
-        busy = busy.then(() => onMessage(ctxOf, msg)).catch((e) => log(`daemon: ${String(e)}`));
+        // Serialised with approvals: two messages arriving in one poll must not
+        // both decide "nobody has answered yet", and neither may run while an
+        // owner's approval is mid-flight.
+        void serialise(() => onMessage(ctxOf, msg)).catch((e) => log(`daemon: ${String(e)}`));
       }, intervalMs);
     },
   };
