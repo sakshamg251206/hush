@@ -27,6 +27,11 @@ Open these tabs in this order so you never type a URL on camera:
 Terminal at ~16pt, dark, window wide enough that no line wraps. The run prints every link; keep it
 visible so a judge can see you are not reading from a script of pre-baked URLs.
 
+The run takes **about 3 minutes** and returns to the prompt by itself. If it ever sits there after
+printing `✓ deal … complete.`, something is holding a socket open — that was a real bug (the bus's
+Hedera client was never closed) and it is fixed, but it is worth knowing what a hang would mean
+rather than waiting on it mid-take.
+
 > **Say this once, early, in one sentence:** the noise levels are simulated and the prices came from
 > the deterministic fallback, not the LLM, if you have not added API credit. Volunteering it costs 8
 > seconds and buys the rest of the video. Getting caught not saying it costs the entry.
