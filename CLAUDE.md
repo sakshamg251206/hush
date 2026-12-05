@@ -259,6 +259,14 @@ judges actually see.
       The verbatim prize text is still missing: the prizes page 403s every non-browser client, so
       three `TODO(prize text)` blocks need a logged-in browser.
 
+**Audited end to end on Dec 5** (`docs/DECISIONS.md` §6). Seven of the findings were things the
+README claimed and the live path did not do — the host's negotiation plan was computed and then
+discarded, so no COUNTER had ever been published; `hostCommitment` was published but never enforced;
+`settle.checkRecipients` was never called, and switching it on revealed that every flat's
+`hush.hedera` record said `0.0.0` because the two setup scripts disagreed about a variable name.
+All fixed and re-proven on chain. `scripts/` and `apps/web/` were also outside `tsc -b` entirely,
+which is why the submission script's type errors had always been found by running it.
+
 **Still owed by me, not by the code:** add Anthropic credit. Every price in all three runs came from
 the §5.1 deterministic fallback because the account has no balance. The demo prints the source of
 each decision and warns when none came from the API, so this is visible rather than hidden — but the

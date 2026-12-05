@@ -561,10 +561,18 @@ async function main(): Promise<void> {
 
   // ---- what the public log says ----------------------------------------
   step(11, "Everything above is on a public log");
+  /**
+   * This cache started empty, so the poll replays the building's **entire**
+   * topic — every deal anyone has ever done here, re-verified from sequence 1.
+   * The drop counts below are therefore the whole log's, not this run's: mostly
+   * old setup messages with no `from`, plus one genuinely mis-signed message
+   * from an early experiment, which is the verifier earning its keep.
+   */
   const polled = await bus.poll();
   const mine = store.messages(dealId);
-  line(`   ${mine.length} messages for this deal on HCS, all signature-checked`);
-  line(`   drops this run: ${JSON.stringify(polled.drops)}`);
+  line(`   ${store.messages().length} messages on the topic, every one signature-checked`);
+  line(`   ${mine.length} of them belong to this deal`);
+  line(`   rejected across the whole topic's history: ${JSON.stringify(polled.drops)}`);
   line(`   topic: ${hashscan("topic", need("HUSH_HCS_TOPIC_ID"))}`);
   line(`   escrow: ${hashscan("account", escrow.account.toString())}`);
   line(`\n✓ deal ${dealId} complete.`);

@@ -57,41 +57,64 @@ Point at `hush.agent`.
 > "That address is the agent's key. Every message it posts is signed with it, and that record is the
 > only reason anyone believes a message is really from 402."
 
-## 0:50–2:00 · The negotiation
+## 0:50–2:10 · The negotiation
 
-Terminal, steps 1–4. This is the heart of it — give it the time.
+Terminal, steps 1–4. This is the heart of it — give it the time. Do not rush this to get to the
+blockchain parts; the haggling *is* the submission.
 
-> "302 wants Saturday 22:30 to 1am. It doesn't message anyone. It reads the building's ENS record,
+> "302 wants tonight, 23:30 to 1am. It doesn't message anyone. It reads the building's ENS record,
 > finds its neighbours, and posts one request to a Hedera topic."
 
 As the quotes land:
 
-> "Now watch the prices. 402 has an exam and quotes high. 301 works nights and quotes **zero** —
-> genuinely doesn't care, so quiet is worth nothing to it. 502 is in between. Nobody set these. Each
-> agent priced its own owner's situation, and the private reason never left the process — only the
-> price and a line you'd be willing to say out loud."
+> "Now watch the prices. 402 has an exam and wants 225. 301 works nights and quotes **zero** —
+> genuinely doesn't care, so quiet is worth nothing to it. 502 is in between at 120. Nobody set
+> these. Each agent priced its own owner's situation, and the private reason never left the process
+> — only the price and a line you'd be willing to say out loud."
 
-On the guardrail line:
+On the first guardrail line — **this is the most important moment in the video**:
 
-> "And here's the part I'd want to see if I were judging: the model proposed that. It didn't sign it.
-> A deterministic rule checked it against the host's budget, published its own decision to the log
-> with its rule name, and *that* is what released the money."
+> "That's 345 between them, and 302 only has 300. Watch what denies it: not the model — a
+> deterministic rule, which publishes its own refusal to the public log with its rule name. The
+> model's opinion never reaches a key."
 
-## 2:00–2:30 · Escrow and the schedule
+> "And because it was refused, the agent has to actually negotiate."
+
+On the counter:
+
+> "It counters 402 down to 150. And 150 is not arbitrary — it is exactly the floor 402 publishes on
+> its ENS record. 402's own rule checks the offer against that floor and takes it. If the host had
+> offered a rupee less, 402 would have walked away and the party simply wouldn't be covered against
+> it."
+
+On `host.cap`:
+
+> "270 total — inside the budget, but over the cap the owner set for how much their agent may commit
+> without being asked. So it stops and asks. I'm approving it here; in a real deployment that's a
+> notification. The point is that the agent knew to stop."
+
+## 2:10–2:35 · Escrow and the schedule
 
 Tab 4.
 
-> "Money into a 2-of-3 escrow, and immediately a scheduled transaction on Hedera that pays everyone
+> "270 plus a 135 bond into a 2-of-3 escrow, and immediately a scheduled transaction on Hedera that pays everyone
 > at the end of the party. It is signed now and it executes later. From this moment the deal needs
 > nobody — not me, not a server, not a cron job."
 
-## 2:30–3:20 · The party, and the violation
+## 2:35–3:20 · The party, and the violation
 
 Terminal, steps 6–7. Then back to tab 4 **after** the recompute.
 
 > "The party runs. Meters report signed readings every 30 seconds — simulated here, through exactly
-> the same pipeline. Agreed end was midnight… and it's still loud. Three consecutive windows over
-> the line, reported by the flats that are affected, and the deal is broken."
+> the same pipeline. Agreed end was 1am… and it's still loud. Three consecutive windows over the
+> line, and it takes two affected flats agreeing before any one of them counts."
+
+Point at the "reported by" line:
+
+> "And note who reports it: 402, the flat that was kept awake, using its own signed readings as the
+> evidence. Not the host. The host reporting its own offence is the one version nobody would
+> believe — so the log only accepts a breach from the host or from a flat that is actually party to
+> the deal."
 
 > "So the pending schedule is deleted and replaced. Same escrow, new split: the bond goes to the
 > neighbours who were actually disturbed, pro rata. The penalty is not a threat in a terms of

@@ -330,3 +330,112 @@ authority, and it confirms every claim the README makes:
 
 Check links with the Mirror Node (`/api/v1/topics/{id}/messages`, `/tokens/{id}`, `/schedules/{id}`),
 never with an HTTP status against HashScan.
+
+---
+
+## 6. Full-project audit (2026-12-05). Seven things the demo claimed and did not do.
+
+Read end to end from `packages/protocol` upward. Every finding below was a gap between what the
+README/CLAUDE.md asserted and what the code on the live path actually executed — not a style
+complaint. Recorded because each one is the kind of thing a judge could reasonably ask about.
+
+### 6a. The host's plan was computed, printed, and discarded
+
+`planHost` returns one of ACCEPT_ALL / COUNTER / SHORTEN / MOVE / CANCEL. The next loop in
+`demo-run.ts` iterated the **original** quotes and published an ACCEPT for each at its original
+price, whatever the plan said. Consequences:
+
+- No `COUNTER` was ever published. §1.3's "agents negotiate in rounds over a public message bus" and
+  §12's step 3 did not happen in any of the first five successful runs.
+- The `COUNTER` message type, `planHost`'s counter validation and the `neighbourCounter` guardrail
+  were dead code on the live path — written, unit-tested, never executed.
+- A `CANCEL` plan would have escrowed money anyway.
+
+Fixed with a real round loop. SHORTEN/MOVE change the window and re-price (every old quote was for a
+different night), COUNTER is terminal per flat — taken or the flat leaves the deal — and `roundLimit`
+bounds the loop, which *is* §6's auto-decline.
+
+### 6b. Why a counter could never have happened anyway
+
+Worth writing down, because it is a genuine interaction and not an oversight in one line.
+`fallbackQuote` prices at `clamp(hours × floor × factors, [floor, ceiling])` and `effectiveFloor` is
+`floor`. So whenever the hour count is below 1 — or the dB factor is 1 — the quote **is** the floor,
+and there is nothing for a host to negotiate down to. Counter room exists only where
+`hours × factors > 1`.
+
+With the old budget (600 against 345 asked) the host accepted everything regardless. The budget is
+now **300**, so `host.budget` denies, and the denial is what drives the negotiation. Only 402 (90
+quiet minutes against a 150 floor → 225) has room; it is countered to exactly 150 and its own floor
+rule accepts. Four tests pin these numbers, because a later budget edit would silently turn the
+negotiation back into "accept everything" and nothing would fail.
+
+### 6c. `hostCommitment` was advisory
+
+It was computed, printed and published to HCS — and never enforced. `requireAllow` was imported into
+`demo-run.ts` and called nowhere in it. CLAUDE.md §0.3 ("every money action goes through the
+guardrail layer") was not true of the host's own budget. Now gated before escrow, with `needs-human`
+auto-approved and announced per §10's cut.
+
+### 6d. `settle.checkRecipients` was never called
+
+§6's "no payout to an address not resolved from ENS at settlement time" did not run. Switching it on
+failed the next live run immediately — which is how 6e was found.
+
+### 6e. Every `hush.hedera` record on chain said `0.0.0`
+
+`setup-ens.ts` read `HUSH_HEDERA_<label>`. Nothing has ever written that variable; `setup-hedera.ts`
+writes `HUSH_FLAT_<label>_ID`. The `|| "0.0.0"` fallback turned the mismatch into a silently
+published placeholder on all five flats, and settlement used `.env` instead — so the §6 recipient
+rule, had it run, would have been comparing a local file against itself.
+
+Fixed three ways: a missing id is an error in `setup-ens.ts` rather than a guess, the five records
+are written with the real accounts, and `demo-run.ts` takes the payout account from `profile.hedera`
+(ENS) rather than `.env`. `pnpm check-env` now compares ENS against `.env` for every flat, so this
+class of bug fails before a run instead of three minutes into one, after the escrow is funded.
+
+### 6f. The two setup scripts disagreed about the fifth flat
+
+`setup-hedera.ts` had `501`; `setup-ens.ts` and `personas.ts` had `201`. So `201` was discoverable
+through `hush.flats` with no Hedera account to be paid into, and `demo-run.ts` carried a comment
+about excluding "the fifth flat". `201` now has an account (`0.0.11738624`), associated and funded;
+`501` stays in the list so accounts already created are not orphaned.
+
+### 6g. `setRecords` never waited for a receipt
+
+`writeContract` resolves when the node *accepts* the transaction. So step 10 printed
+"rep → {...}" with an explorer link for a write that may have reverted — and a missing
+`ROLE_SET_TEXT` grant is exactly the failure that would hide there, on the one claim the ENS track
+is being shown. Now waits and throws on a non-success receipt, naming the likely cause.
+
+### 6h. The violation path raced the schedule it had to delete
+
+The default settlement was scheduled 45 s out, and between creating it and deleting it the demo
+publishes a dozen signed readings to HCS — about 20 s, and not under our control. A slow run would
+hit `SCHEDULE_ALREADY_EXECUTED`, the host would quietly keep its bond, and step 7 would die on
+camera. The default is now 180 s; the *penalty* schedule is the one that must fire fast and still
+does, so the demo waits no longer than before.
+
+### 6i. The host reported its own violation
+
+§4.2 assigns `VIOLATION` to "settlement", and in a one-process demo that was the host's key — so the
+offender reported its own offence. `store.authorise` already accepted a VIOLATION from the host *or*
+from a party to the deal, so the reporter is now chosen **from the evidence**: necessarily a flat
+whose own signed readings prove the case. It also exercises the `isParty` authorisation path, which
+until now never ran in anger.
+
+### 6j. `scripts/` and `apps/web/` were never typechecked
+
+`tsconfig.json` references only the five workspace packages, so `pnpm typecheck` never looked at the
+setup scripts, the dashboard, or `demo-run.ts` — **the submission**. Every type error in it had been
+found by running it. `tsconfig.scripts.json` now covers them at the same strictness and `pnpm
+typecheck` runs both; it caught a stale variable on the first invocation.
+
+### Checked and found sound
+
+Worth recording so it is not re-audited: `canonical`/`messageId`/`verify` (zod's `.datetime()` does
+validate ranges, so no `NaN` reaches `Date.parse` and the freshness window cannot be bypassed);
+`store.authorise`'s transition edges and `isParty` (the host does address every neighbour with an
+ACCEPT, so neighbours really are parties); the bus's agent-cache TTL and refresh cooldown;
+`detectViolation`'s two-reporter requirement; `shareBond`'s exact-remainder split; `poolKey`'s
+lowercase ordering; `amountOutMinimum`'s refusal to ever return 0; `fetchMessages`' pagination; and
+`claude-sonnet-5-5` being present on the configured key, so the LLM path's only blocker is credit.
