@@ -545,6 +545,38 @@ describe("a funded deal reaching its end", () => {
     expect(publishes(await react(ctxFor("502", { history: () => rows }), last(rows)))).toHaveLength(0);
   });
 
+  /**
+   * hush-1796502437673 on the live topic: the host countered 402 down to its
+   * floor, 402 accepted, 402 was paid 225 hUSDC — and 402 was not party to the
+   * deal as far as the evidence rule was concerned. It could not report a
+   * breach of the night it had just been paid for, its meter was not evidence,
+   * and it never wrote its own reputation.
+   */
+  const counteredIn = (label: string): MessageRow[] => [
+    row({ v: 1, type: "QUOTE", dealId: DEAL, from: n(label), to: n("302"), ts, body: { price: 90_000_000, currency: "USDC", reason: "late" } }),
+    row({ v: 1, type: "COUNTER", dealId: DEAL, from: n("302"), to: n(label), ts, body: { price: 40_000_000 } }),
+    row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n(label), to: n("302"), ts, body: { price: 40_000_000, terms: { endBy: END } } }),
+  ];
+
+  it("a flat that accepted the host's counter is a witness to its own night", async () => {
+    const rows = [row(request), ...counteredIn("502"), ...loud(n("502"), 3)];
+    rows.splice(4, 0, row({ v: 1, type: "ESCROWED", dealId: DEAL, from: n("302"), ts, body: { escrowAccount: "0.0.900", amount: 40_000_000, bond: 20_000_000, scheduleId: "0.0.901" } }));
+    const msgs = publishes(await react(ctxFor("502", { history: () => rows }), last(rows)));
+    expect(msgs[0]?.type).toBe("VIOLATION");
+  });
+
+  it("and writes its own reputation when the books close", async () => {
+    const rows = [row(request), ...counteredIn("502")];
+    rows.push(row({ v: 1, type: "SETTLED", dealId: DEAL, from: n("302"), ts, body: { payouts: [{ to: n("502"), amount: 40_000_000, chain: "hedera", token: "hUSDC", tx: "0.0.901" }], refund: 0 } }));
+    const out = await react(ctxFor("502", { history: () => rows }), last(rows));
+    expect(out.find((i) => i.kind === "rep")).toMatchObject({ kept: true });
+  });
+
+  it("a flat the host only countered, with no reply, is still not party to it", async () => {
+    const rows = [row(request), ...counteredIn("502").slice(0, 2), ...loud(n("502"), 3)];
+    expect(publishes(await react(ctxFor("502", { history: () => rows }), last(rows)))).toHaveLength(0);
+  });
+
   it("will not report before the money is held", async () => {
     const rows = funded().filter((r) => r.type !== "ESCROWED");
     rows.push(...loud(n("402"), 3));

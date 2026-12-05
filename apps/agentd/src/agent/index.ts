@@ -162,8 +162,33 @@ function agreed(rows: readonly MessageRow[]): { host: string; end: string; maxDb
   if (!req) return null;
   const host = String(req.sender);
   const request = body<Request>(req);
-  const accepts = ofType(rows, "ACCEPT").filter((r) => r.sender === host);
-  const affected = [...new Set(accepts.map((r) => String(r.recipient)).filter(Boolean))];
+  /**
+   * Both ways a flat ends up covered, because the escrow pays both.
+   *
+   * A flat the host simply accepted is bound by the host's own ACCEPT. A flat
+   * the host *countered* is bound by its own ACCEPT of that counter — and
+   * reading only the host's ACCEPTs missed exactly those flats. On the live
+   * topic 502 countered 402 down to its floor, 402 accepted, 402 was paid 225
+   * hUSDC, and yet 402 was not "affected": its meter was not evidence, it
+   * could not report a breach of a deal it was party to, and it never wrote
+   * its own reputation. Had 402 been the only flat charging, the night could
+   * not have been policed at all.
+   *
+   * `hostMaybeEscrow` already had this right; this is the same rule, read back
+   * off the log instead of recomputed, so who is paid and who is a witness can
+   * never disagree again.
+   */
+  const accepts = [
+    ...ofType(rows, "ACCEPT").filter((r) => r.sender === host),
+    ...ofType(rows, "ACCEPT").filter(
+      (r) =>
+        r.recipient === host &&
+        ofType(rows, "COUNTER").some((c) => c.sender === host && c.recipient === r.sender),
+    ),
+  ];
+  const affected = [
+    ...new Set(accepts.map((r) => String(r.sender === host ? r.recipient : r.sender)).filter(Boolean)),
+  ];
   if (!affected.length) return null;
   /**
    * The latest end the host committed to, over all of them. One deal is one
