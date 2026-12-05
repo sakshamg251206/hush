@@ -63,7 +63,17 @@ Every link below is a real testnet transaction made by this code.
 | **The violation path: deleted, replaced, bond redistributed** | [`0.0.11735042`](https://hashscan.io/testnet/schedule/0.0.11735042) → [`0.0.11735049`](https://hashscan.io/testnet/schedule/0.0.11735049) |
 | **A payout swapped to ETH for the flat whose ENS record asked for it** | [tx](https://sepolia.etherscan.io/tx/0x1caffa900f620cebcf9549b6a09af3edd2e683398740e08d10d49b6fbe543450) |
 
-`pnpm demo` runs the whole story end to end against these live testnets.
+| **A night asked for through the browser, priced, agreed and escrowed by the agents** | [deal `hush-1796476191344`](https://hashscan.io/testnet/topic/0.0.11733955) → escrow [`0.0.11745946`](https://hashscan.io/testnet/account/0.0.11745946), schedule [`0.0.11745947`](https://hashscan.io/testnet/schedule/0.0.11745947) |
+| A flat's owner, on chain | `hush.owner` on each flat — the wallet that may instruct its agent |
+
+`pnpm agentd` runs the agents against these live testnets and serves the page that drives them.
+`pnpm demo` runs the same story top-to-bottom as a script.
+
+The deal in that last row is worth opening, because it is the one that shows the market working
+rather than being described: two flats quoted real money (150 and 60 hUSDC) because the window ran
+into *their* published quiet hours, and two quoted zero because it did not run into theirs. Nobody
+told them which. The host committed 210, escrowed it with a 105 bond, and scheduled the payout for
+the end of the window before the party had started.
 
 ---
 
@@ -119,11 +129,14 @@ that the official SDK's default encoder still gets wrong.
 ## Architecture
 
 ```
-apps/web         thin dashboard: negotiation feed, meter, settlement view
+apps/web         the app: organise a party, wallet sign-in, live feed, approvals, meter
+                 (served from inside the daemon — one process, one cache, one set of keys)
 apps/agentd      the agents
   bus/           HCS publish + verify-and-drop + replayable ingest
   store/         SQLite cache of a public log; rebuildable from sequence 1
-  brain/         LLM pricing and negotiation (Claude), with a deterministic fallback
+  brain/         LLM pricing and negotiation (any OpenAI-compatible provider, or
+                 Anthropic), with a deterministic fallback — and a boot probe that
+                 refuses to call a provider "configured" until it answers
   guardrails/    deterministic limits — the only path to signing
   settle/        escrow, scheduled payout, violation recompute, cross-chain leg
   meter/         30s windows, signed readings, the violation rule
@@ -148,6 +161,7 @@ than commenting on it:
 | `host.cap` **needs-human** | 270 is over the owner's own cap, so a person is asked before escrow |
 | `settle.sums` **allow** | the payouts must equal the escrow to the unit, or nothing is signed |
 | `settle.recipient` **allow** | every address re-resolved from ENS at settlement time |
+| `rate.request` **deny** | one night per flat per hour, counted off the topic — so a restart does not hand anybody a fresh hour |
 
 The last one earned its place: it was written, unit-tested, and then never called on the live path.
 Switching it on failed a run immediately — every flat's `hush.hedera` record said `0.0.0`, because
@@ -171,17 +185,47 @@ replaced by a vetted one. This is enforced, not just documented — and its limi
 ```bash
 pnpm install
 cp .env.example .env     # fill it in; every value is explained there
-pnpm check-env           # RPC, balances, key shapes, and the Anthropic key against a real call
+pnpm check-env           # RPC, balances, key shapes, and every LLM provider against a real completion
 pnpm typecheck && pnpm test
 pnpm setup:hedera        # accounts, hUSDC, topic, and a live scheduled-transfer smoke test
 pnpm setup:ens           # building name, flats, records, agent delegation
 pnpm setup:uniswap       # pool + liquidity, refuses to half-finish
-pnpm demo                # the whole story
-pnpm web                 # dashboard on :4600 — replays the topic from HCS
+pnpm claim 302 0xYou     # tell ENS which wallet owns a flat — see below
+pnpm agentd              # the agents, and the app on :4600
 ```
 
-Needs a Hedera testnet account, a Sepolia RPC URL, two funded throwaway Sepolia keys and an Anthropic
-API key. The setup scripts are idempotent and write their ids back into `.env`.
+`pnpm agentd` is HUSH. It runs the five flats' agents against the live topic *and* serves the page, in
+one process, because the browser needs the same cache the agents decide from and the only code that
+may move money is already there. `pnpm web` is an alias for the same command.
+
+`pnpm demo` still exists and runs the whole story top-to-bottom as a script. It is useful when you
+want the narrative in one terminal with no clicking; it is not a second implementation — every step
+it performs, the daemon now performs on its own.
+
+### Organising a party
+
+1. `pnpm claim <flat> <wallet>` writes `hush.owner` on that flat's ENS record. This is the wallet —
+   a person, not an agent — that may instruct the flat's agent. A flat with no `hush.owner` cannot be
+   hosted from at all; the server refuses rather than trusting whoever reached the port.
+2. Open `http://localhost:4600` and **Connect wallet**. You sign one sentence; no gas, no
+   transaction. The server recovers the address and compares it against `hush.owner` as published on
+   Sepolia, so who may spend a flat's budget is a fact on chain rather than a row in a database here.
+3. Fill in the night and press **Ask the building**. From here nothing is scripted: the REQUEST goes
+   on the topic signed by your flat's agent, and the other four agents answer it because it arrived,
+   not because a demo told them to.
+4. If the bill lands above the cap in your flat's private config, the deal **stops** and the page asks
+   you. Approving publishes exactly the commitment the guardrail held back — not a fresh one computed
+   from whatever the world looks like by then. Declining moves no money at all.
+5. Open `/meter` during the window to measure it for real, or leave it and let the night pass quietly.
+
+**A night has to land inside somebody's quiet hours to cost anything.** Every agent correctly quoting
+zero for a Tuesday afternoon looks exactly like a broken negotiation and is not one — the hours are in
+each flat's `hush.quiet` record, in the building's own time zone. On the demo building the interesting
+window is around 01:15, which touches three flats including the one that asks to be paid in ETH.
+
+Needs a Hedera testnet account, a Sepolia RPC URL, two funded throwaway Sepolia keys, a browser wallet
+and an LLM key (any OpenAI-compatible provider, or Anthropic). The setup scripts are idempotent and
+write their ids back into `.env`.
 
 ---
 
@@ -215,9 +259,17 @@ Honesty here is cheap and the alternative is embarrassing.
   token. It keeps a thin test pool deep enough to fill a demo payout inside the 1% bound.
 - **One building, five flats, one deal.** No reverse flow (paying for quiet), no recurring deals, no
   reputation-weighted pricing yet.
-- **One guardrail is not enforced in the demo**: the "1 REQUEST per host per hour" rate limit, because
-  it would refuse every run after the first and the demo is run back-to-back. It is unit-tested, and
-  it is the only §6 rule not exercised live. Everything else in the table above really did run.
+- **A restart mid-party loses the receipt, not the money.** The settlement schedule fires on Hedera
+  whether or not we are running — that is the whole point of `waitForExpiry`. But the cross-chain leg
+  and the `SETTLED` message are owed by the daemon that funded the deal, and are not re-derived from
+  the topic on boot. The daemon says which deals are in that state when it starts rather than
+  pretending otherwise.
+- **An accusation can suppress a later one.** A flat that is a party to a deal can publish one
+  `VIOLATION`, and the store then refuses a second on the same deal. The host already refuses to
+  forfeit its bond on a claim the readings do not support, and reputation is computed from the
+  readings too — so a false claim costs nobody anything. What it can do is use up the single
+  violation slot before a real breach happens. Fixing it properly means ranking claims by the
+  evidence rather than taking the first; it is not done.
 
 `docs/DECISIONS.md` records every protocol fact we verified on chain, every place the official docs
 were wrong, and the bugs that running it exposed.

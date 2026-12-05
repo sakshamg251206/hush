@@ -1,5 +1,14 @@
 # Tracks — what each sponsor asks for, and where HUSH meets it
 
+> **Re-checked 2026-12-05, 18:45 IST.** <https://ethglobal.com/events/agenticmarkets/prizes>
+> still returns **403 to every non-browser client**, and so does the event page. Hedera's own
+> events listing confirms only this much: *"ETHGlobal Agentic Markets — Hedera is sponsoring
+> and participating with a bounty. December 3, 2026 – December 10, 2026 | Virtual."* No track
+> titles, no amounts, no judging criteria from any official source. **Every track title and
+> figure in this file is therefore unverified** and must not be quoted in the submission until
+> somebody reads the prize page in a signed-in browser. The eligibility matrix at the bottom is
+> written against requirements we have *inferred*, and says so.
+>
 > **Status.** The requirement columns below are written from HUSH's side: for each sponsor,
 > what the project actually does and the on-chain artefact that proves it. The **verbatim
 > prize text is still missing** — <https://ethglobal.com/events/agenticmarkets/prizes>
@@ -102,3 +111,92 @@ the recipient wrote into ENS — not a button on a page.
 - [ ] README links all resolve from a cold browser
 - [ ] Video < 5 min, follows CLAUDE.md §12
 - [ ] Submitted on ETHGlobal — **before Sat 6 Dec 10:00 IST**
+
+
+---
+
+## Eligibility matrix — honest version
+
+What this table is: for each sponsor, the requirement as best we can infer it, whether HUSH
+actually meets it **on chain** rather than in a README, and what is missing. The inference is the
+weak link — see the status note at the top of this file.
+
+A row is **met** only if the live path does it. "The script does it" is not met; that distinction
+is the single most important thing in this document, because for most of this project's life the
+scripted demo and the running agents were different products and only one of them did the whole
+story.
+
+### ENS
+
+| Requirement (inferred) | Met? | Evidence | Gap |
+|---|---|---|---|
+| ENSv2 on Sepolia, centrally | **yes** | `hush-skyline.eth` + 5 flats as ENSIP-10 wildcard resolver records; no NameWrapper, no PublicResolver v1 (`docs/DECISIONS.md` §1) | — |
+| Dynamic identity / subname resolution | **yes** | `resolveFlat()` reads 10 text records per flat in one multicall; flats exist only as records | Not tokenised subnames — a deliberate, documented choice |
+| Agent **discovery** through ENS | **yes** | `listFlats()` reads the building's `hush.flats`; there is no neighbour list anywhere in the code. Delete the record and the building goes dark | — |
+| Owner-controlled preferences driving behaviour | **yes** | `hush.quiet`, `hush.floor`, `hush.ceiling`, `hush.dnd` are *inputs to pricing*, and `hush.payout` chooses the settlement chain and token | — |
+| Agent permissions / delegation | **yes** | `grantSetterRoles(setText(…,"hush.rep"), agent)` — the agent holds one drawer of the owner's name | All flats share one resolver, so the grant is wider than ideal (README) |
+| Agent identity and reputation updates | **yes** | each agent writes its own `hush.rep` with its own key, on the live path, after a settlement | — |
+| ENS as **authorisation**, not decoration | **yes** | `hush.owner` gates the front door: you may only organise a night for a flat if you sign as the wallet that flat publishes. And `hush.agent` is what verifies every message on the Hedera topic | — |
+
+**Strongest claim:** ENS is not a name on a dashboard here, it is the authorisation layer. Two
+different permissions — who may *instruct* a flat (`hush.owner`) and who may *speak* for it
+(`hush.agent`) — are both published records, and both are checked before anything happens.
+
+### Uniswap
+
+| Requirement (inferred) | Met? | Evidence | Gap |
+|---|---|---|---|
+| Genuine integration, real swap | **yes** | v4 on Sepolia, `0x1caffa90…543450`, receipt `status: 0x1`, `Swap` event on PoolManager `0xe03a…543`. Re-verified against the RPC on 2026-12-05 | — |
+| Recipient's preference drives the swap | **yes** | `hush.payout` on the recipient's ENS record decides whether a payout is swapped at all, and into what | — |
+| Correct slippage protection | **yes** | `amountOutMinimum` from a fresh quote, enforced on chain, refuses a zero quote outright (`packages/uniswap/src/v4.ts`) | — |
+| Recipient verification before paying | **yes** | address re-resolved from ENS at settlement time, not from the cached award | — |
+| Public repo + `FEEDBACK.md` | **yes** | `FEEDBACK.md` — includes the deployed-router struct change the official SDK's default encoder still gets wrong | — |
+| Official Developer Feedback Form | **NOT DONE** | — | **Owed by a human.** Needs the form URL from the prize page, which 403s. This is the cheapest unclaimed point in the whole submission |
+| README links to implementation + txs | **yes** | README "It is actually live" table | — |
+
+**The one swap is real but it is one swap, made by the script.** The daemon now contains the same
+leg (`paySepolia` in `scripts/agentd.ts`) and it has **not yet fired on the live path**, because
+doing so needs a settled deal whose recipient asks for Sepolia — which is a window inside 402's
+quiet hours. Until that run happens, the honest sentence is: *the swap code is proven on chain, and
+proven from the script; the daemon's copy of that call is code-reviewed and unrun.* Do not claim
+otherwise.
+
+### Hedera — "Smartest DeFi Agent" (title unverified)
+
+| Requirement (inferred) | Met? | Evidence | Gap |
+|---|---|---|---|
+| An AI agent **decides** something | **yes** | prices, counters, accepts and declines come from a model, validated by zod, with a deterministic fallback; `pnpm smoke:brain` shows ten model decisions and the reasoning behind each | — |
+| …and **executes** on Hedera | **yes** | the same agent's key funds a 2-of-3 threshold escrow account and creates the settlement schedule | — |
+| Autonomy without a human | **yes** | HIP-423 `waitForExpiry` schedule executed with nobody online and no signature sent after creation | — |
+| Is it **DeFi**? | **honestly: partly** | escrow + bonded conditional settlement + scheduled conditional payout + a cross-chain token conversion driven by a published preference. That is a derivative-shaped contract on a real asset, settled by oracle (the meters) | **The DEX leg is on Sepolia, not Hedera.** A judge reading "DeFi *on Hedera*" strictly may not count a Uniswap swap towards it |
+| A Hedera-native DEX action | **no** | — | Would need SaucerSwap or similar: new SDK, new addresses, liquidity to verify, and a reason for HUSH to swap on Hedera at all. **Not attempted** — fabricating a swap to tick a box is worse than not ticking it |
+
+**The argument to make, and its limit.** HUSH's Hedera story is strongest as *coordination,
+evidence and enforcement*: a public topic with no submit key, signed messages, bonded escrow, and a
+settlement that reprices itself when the oracle says the deal was broken. If the track genuinely
+requires a Hedera-native DeFi *trade*, say plainly that HUSH does not do one rather than relabelling
+a token transfer. If there is a Hedera agents/coordination track in the same pool, it fits far
+better — **check the pool before choosing**.
+
+### Hedera — "Most Profitable Agent" (title unverified)
+
+**Not eligible, and we should not claim it.**
+
+The inferred requirement is an agent earning external revenue and paying its own operating costs.
+HUSH moves money *between neighbours*: a host pays, neighbours receive, and the sum is conserved
+minus fees. No agent here has revenue, none pays for its own inputs — the LLM calls and the Hedera
+fees are paid by the operator's keys, not out of an agent's balance — and nothing accrues to an
+agent treasury.
+
+It would not be hard to make true (take a basis-point protocol fee on settlement into an agent-owned
+account, and have that account pay the Hedera fees), but it is not implemented and would be a
+transparently bolted-on metric. Claiming this track on the strength of "neighbours received
+compensation" would be the kind of stretch a judge notices.
+
+### What is owed by a human, not by the code
+
+1. **Read the prize page in a signed-in browser** and replace every `TODO(prize text)` and every
+   unverified amount in this file.
+2. **Submit the Uniswap Developer Feedback Form.** `FEEDBACK.md` exists; the form is a separate
+   requirement and is unticked.
+3. **Decide the Hedera track** against the actual pool, using the two sections above.

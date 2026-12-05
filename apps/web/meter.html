@@ -112,10 +112,17 @@
   }
 
   async function flats() {
-    const { building, flats } = await (await fetch("/api/flats")).json();
-    $("flat").replaceChildren(...flats.map((l) => {
-      const o = el("option", null, `Flat ${l}`);
-      o.value = `${l}.${building}`;
+    // /api/flats is the building as ENS describes it; /api/context says which
+    // of those flats this machine can actually sign a reading for.
+    const [flats, ctx] = await Promise.all([
+      (await fetch("/api/flats")).json(),
+      (await fetch("/api/context")).json(),
+    ]);
+    const signable = new Set(ctx.signable ?? []);
+    const mine = flats.filter((f) => signable.has(f.label));
+    $("flat").replaceChildren(...mine.map((f) => {
+      const o = el("option", null, `Flat ${f.label}`);
+      o.value = f.name;
       return o;
     }));
     const deals = await (await fetch("/api/deals")).json();
