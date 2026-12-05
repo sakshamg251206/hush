@@ -7,6 +7,11 @@
 
 ETHGlobal **Agentic Markets** · solo build · **Hedera · ENS · Uniswap** · testnets only.
 
+**See it in 30 seconds →** [the building, replaying a real settled night](https://sakshamg251206.github.io/hush/)
+— every line in it is a signed message on the live Hedera topic, with links to HashScan and Etherscan.
+No wallet, no keys, nothing to install.
+<!-- TODO(submission): add the video link here once it is uploaded. -->
+
 ```
 Flat 302 wants to throw a party, 23:30–01:00. Its budget is 300 hUSDC.
   402's agent  — exam at 9am       → 225 hUSDC, "this runs into my quiet hours"
@@ -178,6 +183,7 @@ pnpm setup:ens           # building name, flats, records, agent delegation
 pnpm setup:uniswap       # pool + liquidity, refuses to half-finish
 pnpm demo                # the whole story
 pnpm web                 # dashboard on :4600 — replays the topic from HCS
+pnpm snapshot            # record the verified topic to apps/web/snapshot.json for the static page
 ```
 
 Needs a Hedera testnet account, a Sepolia RPC URL, two funded throwaway Sepolia keys and an Anthropic

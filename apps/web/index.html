@@ -139,8 +139,10 @@
   .win .glyph { position: absolute; top: 0.5rem; right: 0.6rem; font-size: 0.95rem; opacity: 0.85; }
   .paid {
     position: absolute; z-index: 3; pointer-events: none;
-    font-family: var(--mono); font-size: 0.8rem; color: var(--money);
+    font-family: var(--mono); font-size: 0.7rem; color: var(--money);
     text-shadow: 0 0 12px rgba(61, 220, 151, 0.6);
+    background: #0b1a1a; border: 1px solid rgba(61, 220, 151, 0.5); border-radius: 999px;
+    padding: 0.1rem 0.5rem; white-space: nowrap;
   }
   .win.lit {
     background: linear-gradient(180deg, rgba(255, 181, 71, 0.22), rgba(255, 181, 71, 0.08));
@@ -522,6 +524,24 @@
   const humanise = (t) => String(t ?? "").replace(/\b\d{7,}\b/g, (n) => `${money(Number(n))} hUSDC`);
 
   let ctx = { building: null, topicId: null };
+  /**
+   * Live when `pnpm web` is serving the API; otherwise the page is a static
+   * site and reads snapshot.json — the same signature-checked replay, written
+   * by `pnpm snapshot`, so anyone can open it without our keys.
+   */
+  let snap = null;
+  async function api(path, id) {
+    if (!snap) {
+      try {
+        const r = await fetch(`/api/${path}${id == null ? "" : `?id=${encodeURIComponent(id)}`}`);
+        if (r.ok && (r.headers.get("content-type") ?? "").includes("json")) return await r.json();
+      } catch { /* no live server: fall through to the recording */ }
+      const r = await fetch("snapshot.json", { cache: "no-store" });
+      if (!r.ok) throw new Error("no live server and no snapshot.json");
+      snap = await r.json();
+    }
+    return path === "context" ? snap.context : path === "deals" ? snap.deals : snap.payloads[id];
+  }
   let state = null;   // the deal being told
   let speed = 1;
 
@@ -617,7 +637,8 @@
      * there gives way — better than a bubble sitting on another one, or
      * hanging off the bottom of the sky.
      */
-    const sky = $("scene").clientHeight;
+    // The sky ends where the caption starts, so a bubble never covers the sentence.
+    const sky = $("caption").offsetTop - 4;
     const high = Math.max(8, Math.min(c.y - 26, sky - b.offsetHeight - 12));
     const place = () => {
       const taken = [...$("scene").querySelectorAll(".bubble")]
@@ -656,14 +677,15 @@
     const s2 = $("scene").getBoundingClientRect(), r = w.getBoundingClientRect();
     const tag = el("div", "paid", text);
     $("scene").append(tag);
-    tag.style.left = `${r.left - s2.left + r.width / 2}px`;
-    tag.style.top = `${r.top - s2.top - 20}px`;
-    tag.style.transform = "translateX(-50%)";
+    // Top-right of its own window: the flat number on the left stays readable.
+    tag.style.left = `${r.right - s2.left - 8}px`;
+    tag.style.top = `${r.top - s2.top + 6}px`;
+    tag.style.transform = "translateX(-100%)";
     tag.animate(
-      [{ opacity: 0, transform: "translateX(-50%) translateY(8px)" },
-       { opacity: 1, transform: "translateX(-50%) translateY(-2px)", offset: 0.25 },
-       { opacity: 1, transform: "translateX(-50%) translateY(-8px)", offset: 0.8 },
-       { opacity: 0, transform: "translateX(-50%) translateY(-18px)" }],
+      [{ opacity: 0, transform: "translateX(-100%) translateY(8px)" },
+       { opacity: 1, transform: "translateX(-100%) translateY(0)", offset: 0.25 },
+       { opacity: 1, transform: "translateX(-100%) translateY(0)", offset: 0.8 },
+       { opacity: 0, transform: "translateX(-100%) translateY(-10px)" }],
       { duration: calm ? 1200 : 3200 / speed, easing: "cubic-bezier(.22,1,.36,1)" },
     ).finished.then(() => tag.remove()).catch(() => tag.remove());
   }
@@ -832,7 +854,7 @@
             const w = wins.get(p.to);
             if (!w || !p.amount) continue;
             coins($("vault"), w, 5, !!violation);
-            setTimeout(() => { w.classList.add("hit"); floatPaid(w, `+${paidAs(p)}`); }, calm ? 0 : 800 / speed);
+            setTimeout(() => { w.classList.add("hit"); floatPaid(w, `+${money(p.amount)}${p.chain === "sepolia" ? ` hUSDC→${p.token}` : ` ${p.token}`}`); }, calm ? 0 : 800 / speed);
           }
           $("vault").classList.remove("full");
           $("vaultsum").textContent = "0";
@@ -1112,7 +1134,7 @@
 
   /* ── load ───────────────────────────────────────────────── */
   async function load(dealId, follow) {
-    const d = await (await fetch(`/api/deal?id=${encodeURIComponent(dealId)}`)).json();
+    const d = await api("deal", dealId);
     // Following a deal that is still happening: keep the place in the story and
     // just extend it, so new messages arrive as new beats instead of a restart.
     if (follow && state?.deal?.deal_id === d.deal?.deal_id && d.messages.length === state.messages.length) return;
@@ -1139,7 +1161,9 @@
     }
     const settled = d.deal?.status === "settled";
     $("flag").className = `flag ${settled ? "replay" : "live"}`;
-    $("flagtext").textContent = settled ? "replaying a settled night from the log" : `live — ${d.deal?.status ?? "open"}`;
+    $("flagtext").textContent = snap
+      ? `recorded from the live topic · ${new Date(snap.takenAt).toUTCString().slice(5, 16)}`
+      : settled ? "replaying a settled night from the log" : `live — ${d.deal?.status ?? "open"}`;
     $("caption").replaceChildren(el("span", null, settled ? "Press play." : "A deal is happening now."));
     $("honest").textContent = "Prices came from each flat's agent. When the language model is unavailable the agent falls back to a published formula, and the demo prints which one priced each quote rather than hiding it.";
     if (!settled && !player.playing) player.resume();
@@ -1147,11 +1171,11 @@
 
   async function boot() {
     drawStars();
-    ctx = await (await fetch("/api/context")).json();
+    ctx = await api("context");
     $("sign").textContent = ctx.building ?? "";
     $("addr").replaceChildren();
     if (ctx.topicId) $("addr").append(link(hashscan("topic", ctx.topicId), `topic ${ctx.topicId}`));
-    const deals = (await (await fetch("/api/deals")).json()).filter((x) => x.messages > 4);
+    const deals = (await api("deals")).filter((x) => x.messages > 4);
     if (!deals.length) {
       $("caption").replaceChildren(el("span", null, "The building is quiet tonight. Run pnpm demo."));
       return;
@@ -1178,7 +1202,7 @@
 
   boot().catch((err) => {
     console.error(err);
-    $("caption").replaceChildren(el("span", null, "Couldn't reach the building's log. Is `pnpm web` still running?"));
+    $("caption").replaceChildren(el("span", null, "Couldn't reach the building's log — run `pnpm web`, or `pnpm snapshot` for the static page."));
   });
 
   // Follow a deal that is still happening, without disturbing a replay.

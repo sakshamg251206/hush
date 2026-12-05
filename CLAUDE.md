@@ -255,6 +255,9 @@ judges actually see.
 - [x] **4b. `docs/VIDEO.md`** — shot list, narration, tab order, and the disclosures to volunteer.
 - [ ] **4c. Record the video and submit.** The only thing left that cannot be recovered. Nothing
       new after 05:00.
+- [x] **6. A public URL.** `pnpm snapshot` records the verified topic to `apps/web/snapshot.json`;
+      the page falls back to it when no API is running, and `.github/workflows/pages.yml` publishes
+      it. Needs: run the snapshot locally, commit it, make the repo public, set Pages → GitHub Actions.
 - [x] **5. `docs/TRACKS.md`** — written from our side (requirement → what we do → on-chain evidence).
       The verbatim prize text is still missing: the prizes page 403s every non-browser client, so
       three `TODO(prize text)` blocks need a logged-in browser.

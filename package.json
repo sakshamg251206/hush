@@ -16,7 +16,8 @@
     "smoke:bus": "tsx scripts/bus-smoke.ts",
     "smoke:brain": "tsx scripts/brain-smoke.ts",
     "demo": "tsx scripts/demo-run.ts",
-    "web": "tsx apps/web/server.ts"
+    "web": "tsx apps/web/server.ts",
+    "snapshot": "tsx scripts/snapshot.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

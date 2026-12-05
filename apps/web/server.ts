@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { openStore } from "../agentd/src/store/index.js";
 import { liveBus } from "../agentd/src/bus/live.js";
 import "../../scripts/env.js";
+import { context, dealPayload, dealsIndex } from "./data.js";
 
 const PORT = Number(process.env["PORT"] ?? 4600);
 const here = new URL(".", import.meta.url).pathname;
@@ -53,47 +54,20 @@ const server = createServer((req, res) => {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
         return;
       }
-      if (url.pathname === "/api/context") {
-        // The page needs the building's name and topic to link out to HashScan.
-        const [status, headers, body] = json({
-          building: process.env["HUSH_BUILDING_NAME"] ?? null,
-          topicId: process.env["HUSH_HCS_TOPIC_ID"] ?? null,
-        });
-        res.writeHead(status, headers).end(body);
+      if (url.pathname === "/snapshot.json") {
+        // Present only after `pnpm snapshot`; the page asks the live API first.
+        const snap = await readFile(join(here, "snapshot.json"), "utf8").catch(() => null);
+        if (snap) res.writeHead(200, { "content-type": "application/json" }).end(snap);
+        else res.writeHead(404, { "content-type": "text/plain" }).end("no snapshot");
         return;
       }
-      if (url.pathname === "/api/deals") {
-        // Newest first: the demo always wants the run that is happening now.
-        const messages = store.messages();
-        const deals = new Map<string, { dealId: string; host: string; status: string; messages: number }>();
-        for (const m of messages) {
-          if (!m.deal_id) continue;
-          const d = store.deal(m.deal_id);
-          if (!d) continue;
-          const seen = deals.get(m.deal_id);
-          if (seen) seen.messages += 1;
-          else deals.set(m.deal_id, { dealId: d.deal_id, host: d.host, status: d.status, messages: 1 });
-        }
-        const [status, headers, body] = json([...deals.values()].reverse());
-        res.writeHead(status, headers).end(body);
-        return;
-      }
-      if (url.pathname === "/api/deal") {
-        const dealId = url.searchParams.get("id") ?? "";
-        const [status, headers, body] = json({
-          deal: store.deal(dealId) ?? null,
-          messages: store.messages(dealId).map((m) => ({
-            seq: m.seq,
-            type: m.type,
-            from: m.sender,
-            to: m.recipient,
-            ts: m.msg_ts,
-            // The raw bytes are what was signed; the page shows the body only.
-            body: safeBody(m.raw),
-          })),
-          readings: store.readings(dealId),
-          dropped: store.dropped().map((m) => ({ seq: m.seq, reason: m.drop_reason })),
-        });
+      const api =
+        url.pathname === "/api/context" ? context()
+        : url.pathname === "/api/deals" ? dealsIndex(store)
+        : url.pathname === "/api/deal" ? dealPayload(store, url.searchParams.get("id") ?? "")
+        : undefined;
+      if (api !== undefined) {
+        const [status, headers, body] = json(api);
         res.writeHead(status, headers).end(body);
         return;
       }
@@ -103,14 +77,6 @@ const server = createServer((req, res) => {
     }
   })();
 });
-
-function safeBody(raw: string): unknown {
-  try {
-    return (JSON.parse(raw) as { body?: unknown }).body ?? null;
-  } catch {
-    return null;
-  }
-}
 
 server.listen(PORT, () => {
   console.log(`HUSH dashboard  http://localhost:${PORT}`);
