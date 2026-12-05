@@ -577,6 +577,9 @@ async function main(): Promise<void> {
   line(`   escrow: ${hashscan("account", escrow.account.toString())}`);
   line(`\n✓ deal ${dealId} complete.`);
   if (brain.llm === null) line(`  NOTE: prices came from the deterministic §5.1 fallback, not the LLM.`);
+  // Close everything that holds a socket, or the process prints its last line and
+  // then hangs: the bus's Hedera client keeps Node's event loop alive by itself.
+  bus.close();
   settle.close();
   store.close();
 }

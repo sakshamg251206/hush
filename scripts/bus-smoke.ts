@@ -102,8 +102,12 @@ async function main(): Promise<void> {
 
   console.log(`all-time cache: ${store.messages().length} accepted, ${store.dropped().length} dropped`);
   console.log(`topic on HashScan: ${hashscan("topic", topicId)}`);
+
+  // `liveBus` owns a Hedera client whose sockets keep Node's event loop alive.
+  // This used to be a `process.exit(0)` after main(), which worked but would also
+  // have swallowed a failure in anything still pending. Closing is the real fix.
+  bus.close();
+  store.close();
 }
 
 await main();
-// The Hedera client keeps gRPC sockets open; nothing left to do, so stop here.
-process.exit(0);

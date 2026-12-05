@@ -209,6 +209,9 @@ Honesty here is cheap and the alternative is embarrassing.
   token. It keeps a thin test pool deep enough to fill a demo payout inside the 1% bound.
 - **One building, five flats, one deal.** No reverse flow (paying for quiet), no recurring deals, no
   reputation-weighted pricing yet.
+- **One guardrail is not enforced in the demo**: the "1 REQUEST per host per hour" rate limit, because
+  it would refuse every run after the first and the demo is run back-to-back. It is unit-tested, and
+  it is the only §6 rule not exercised live. Everything else in the table above really did run.
 
 `docs/DECISIONS.md` records every protocol fact we verified on chain, every place the official docs
 were wrong, and the bugs that running it exposed.
