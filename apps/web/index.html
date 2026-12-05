@@ -11,6 +11,10 @@
     --night: #0b0d1a;
     --night-2: #141833;
     --line: #262b52;
+    /* Dividers may be faint; the edge of something you click may not. --edge
+       clears 3:1 on both surfaces (3.09 on the panels, 3.44 on the page), the
+       ratio WCAG 2.2 asks of a control boundary. --line stays for hairlines. */
+    --edge: #5a649c;
     --window: #ffb547;
     --quiet: #7c93ff;
     --noise: #ff5c7a;
@@ -30,7 +34,9 @@
       var(--night);
     color: var(--text);
     font: 15px/1.6 var(--sans);
-    font-feature-settings: "tnum" 0;
+    /* Amounts, dB and countdowns change in place during the replay, so every
+       digit keeps the same width and nothing shifts under the eye. */
+    font-variant-numeric: tabular-nums;
   }
   body::before {
     /* a very faint grain, so the flat dark never looks like a dead screen */
@@ -40,7 +46,7 @@
   a { color: var(--window); text-underline-offset: 2px; }
   :focus-visible { outline: 2px solid var(--window); outline-offset: 3px; border-radius: 4px; }
   button { font: inherit; color: inherit; cursor: pointer; }
-  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .mono { font-family: var(--mono); }
 
   /* ── top bar ──────────────────────────────────────────── */
   .bar {
@@ -52,7 +58,7 @@
   .addr { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); }
   .bar .grow { flex: 1; }
   select {
-    background: var(--night-2); color: var(--text); border: 1px solid var(--line);
+    background: var(--night-2); color: var(--text); border: 1px solid var(--edge);
     border-radius: 10px; padding: 0.4rem 0.6rem; font: inherit; font-size: 0.82rem;
   }
   .play {
@@ -63,8 +69,10 @@
     transition: transform 0.15s var(--spring), box-shadow 0.15s var(--spring);
   }
   .play:hover { transform: translateY(-1px); box-shadow: 0 0 32px rgba(255, 181, 71, 0.5); }
+  .play:active, .ghost:active, .proof:active, .win:active { transform: scale(0.97); }
+  .proof, .win { transition: transform 0.16s var(--spring), border-color 0.3s var(--spring), color 0.15s; }
   .ghost {
-    background: transparent; border: 1px solid var(--line); border-radius: 10px;
+    background: transparent; border: 1px solid var(--edge); border-radius: 10px;
     padding: 0.5rem 0.8rem; color: var(--muted); font-size: 0.85rem;
     transition: border-color 0.15s, color 0.15s;
   }
@@ -121,7 +129,7 @@
 
   .win {
     position: relative; display: block; width: 100%; text-align: left;
-    border: 1px solid var(--line); border-radius: 8px; background: #10142b;
+    border: 1px solid var(--edge); border-radius: 8px; background: #10142b;
     padding: 0.45rem 0.5rem; min-height: 56px;
     transition: box-shadow 0.3s var(--spring), border-color 0.3s var(--spring), background 0.3s var(--spring), transform 0.3s var(--spring);
   }
@@ -158,7 +166,7 @@
   .sign { font: 400 1.1rem/1 var(--serif); color: var(--muted); }
   .vault {
     position: relative; display: flex; align-items: center; gap: 0.6rem;
-    border: 1px solid var(--line); border-radius: 10px; padding: 0.5rem 0.75rem;
+    border: 1px solid var(--edge); border-radius: 10px; padding: 0.5rem 0.75rem;
     background: #0b0e20; transition: border-color 0.4s var(--spring), box-shadow 0.4s var(--spring);
   }
   .vault.full { border-color: var(--money); box-shadow: 0 0 26px rgba(61, 220, 151, 0.28); }
@@ -194,7 +202,7 @@
   .meter.on { opacity: 1; }
   .tube {
     position: relative; flex: 1; width: 12px; border-radius: 999px;
-    background: #10142b; border: 1px solid var(--line); overflow: hidden;
+    background: #10142b; border: 1px solid var(--edge); overflow: hidden;
   }
   .mercury {
     position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
@@ -239,7 +247,7 @@
   .said .ic { flex: none; width: 1.2rem; text-align: center; }
   .proof {
     margin-top: 0.35rem; margin-left: 1.7rem;
-    background: transparent; border: 1px solid var(--line); border-radius: 999px;
+    background: transparent; border: 1px solid var(--edge); border-radius: 999px;
     padding: 0.1rem 0.55rem; font-family: var(--mono); font-size: 0.64rem; color: var(--muted);
   }
   .proof:hover { color: var(--text); border-color: var(--quiet); }
@@ -264,7 +272,7 @@
   table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
   th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.74rem; padding: 0 0.6rem 0.5rem 0; }
   td { padding: 0.55rem 0.6rem 0.55rem 0; border-top: 1px solid var(--line); vertical-align: top; }
-  td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  td.num { font-family: var(--mono); }
   .pill { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 0.1rem 0.5rem; font-size: 0.7rem; color: var(--muted); }
   .penalty { margin-top: 1.2rem; padding: 0.9rem 1rem; border-radius: 12px; border: 1px solid rgba(255, 92, 122, 0.4); background: rgba(255, 92, 122, 0.07); }
   .reps { display: flex; gap: 1.2rem; flex-wrap: wrap; margin-top: 1.2rem; font-size: 0.82rem; color: var(--muted); }
@@ -600,21 +608,37 @@
     const gutter = right ? scene.right - tower.right : tower.left - scene.left;
     b.style.maxWidth = `${Math.max(120, gutter - 28)}px`;
     b.dataset["side"] = right ? "r" : "l";
-    // Three at once per side is all the gutter holds; the oldest makes room
-    // rather than running off the bottom of the sky.
-    const sameSide = [...$("scene").querySelectorAll(".bubble")].filter((o) => o !== b && o.dataset["side"] === b.dataset["side"]);
-    while (sameSide.length >= 3) sameSide.shift()?.remove();
-    let top = Math.max(8, c.y - 26);
-    for (const other of [...$("scene").querySelectorAll(".bubble")]) {
-      if (other === b || !other.isConnected || other.dataset["side"] !== b.dataset["side"]) continue;
-      const o = other.getBoundingClientRect(), s2 = $("scene").getBoundingClientRect();
-      const oTop = o.top - s2.top;
-      if (Math.abs(oTop - top) < o.height + 8) top = oTop + o.height + 8;
-    }
-    // Never let the last one in a stack hang off the bottom of the sky.
-    b.style.top = `${Math.max(8, Math.min(top, $("scene").clientHeight - b.offsetHeight - 12))}px`;
     if (right) b.style.left = `${tower.right - scene.left + 14}px`;
     else b.style.right = `${scene.right - tower.left + 14}px`;
+
+    /**
+     * Find the first gap down this gutter that the bubble fits in, starting
+     * level with its own window. If the gutter is full, the oldest bubble
+     * there gives way — better than a bubble sitting on another one, or
+     * hanging off the bottom of the sky.
+     */
+    const sky = $("scene").clientHeight;
+    const high = Math.max(8, Math.min(c.y - 26, sky - b.offsetHeight - 12));
+    const place = () => {
+      const taken = [...$("scene").querySelectorAll(".bubble")]
+        .filter((o) => o !== b && o.dataset["side"] === b.dataset["side"])
+        .map((o) => { const r = o.getBoundingClientRect(); return { top: r.top - scene.top, bottom: r.bottom - scene.top }; })
+        .sort((x, y) => x.top - y.top);
+      for (let top = high; top + b.offsetHeight + 12 <= sky; ) {
+        const hit = taken.find((t) => top < t.bottom + 8 && top + b.offsetHeight + 8 > t.top);
+        if (!hit) return top;
+        top = hit.bottom + 8;
+      }
+      return null;
+    };
+    let top = place();
+    while (top === null) {
+      const oldest = $("scene").querySelector(`.bubble[data-side="${b.dataset["side"]}"]`);
+      if (!oldest || oldest === b) { top = high; break; }
+      oldest.remove();
+      top = place();
+    }
+    b.style.top = `${top}px`;
     const anim = b.animate(
       [{ opacity: 0, transform: "scale(0.9) translateY(6px)" }, { opacity: 1, transform: "none" }],
       { duration: calm ? 1 : 260, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" },
@@ -659,7 +683,7 @@
           { transform: `translate(${(z.x - a.x) * 0.5}px, ${(z.y - a.y) * 0.4 + lift}px) scale(1.1)`, opacity: 1, offset: 0.55 },
           { transform: `translate(${z.x - a.x}px, ${z.y - a.y}px) scale(0.6)`, opacity: 0 },
         ],
-        { duration: 900 / speed, delay: i * (90 / speed), easing: "cubic-bezier(.4,0,.3,1)" },
+        { duration: 900 / speed, delay: i * (90 / speed), easing: "cubic-bezier(.22,1,.36,1)" },
       ).finished.then(() => c.remove()).catch(() => c.remove());
     }
   }
@@ -843,6 +867,7 @@
     $("approve").classList.add("on");
     $("approve").setAttribute("aria-hidden", "false");
     $("scrim").classList.add("on");
+    $("approveyes").focus();
   }
   const closeApprove = () => {
     $("approve").classList.remove("on");
@@ -956,6 +981,8 @@
     if (e.key === "ArrowRight") { player.pause(); player.step(1); }
     if (e.key === "ArrowLeft") { player.pause(); player.step(-1); }
     if (e.key === "Escape") { closeCard(); closeApprove(); }
+    // A decision is a keystroke, so the owner's approval does not need a mouse.
+    if (e.key === "Enter" && $("approve").classList.contains("on")) { closeApprove(); player.resume(); }
   });
 
   /* ── flat card ──────────────────────────────────────────── */
@@ -1096,6 +1123,8 @@
     drawBuilding(names, host);
     const beats = buildBeats(d);
     drawStory(beats);
+    $("storysub").replaceChildren(document.createTextNode(
+      `${beats.length} beats, from ${d.messages.length} signed messages. Open a proof to see the one behind a line.`));
     player.load(beats);
     drawLog(d.messages);
     if (at >= 0 && at < beats.length) { player.i = at; replayTo(at); } else reset();
