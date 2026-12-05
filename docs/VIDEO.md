@@ -8,49 +8,65 @@ supporting evidence.
 
 ---
 
+## The story changed: you organise a party, you do not run a script
+
+Until the evening of Dec 5 this video was a narrated terminal run. It does not have to be any more.
+`pnpm agentd` runs the five agents *and* serves the page, so the recording is now: **connect a
+wallet, fill in a form, and watch five independent agents argue about your Saturday night.** That is
+a product demo. A script scrolling past is a code walkthrough.
+
+`pnpm demo` still exists and is the safety net. If the live run misbehaves on camera, say so and
+switch to it — it performs the same story deterministically. Do not pretend a scripted run is a live
+one; a judge who spots that has stopped listening.
+
+---
+
 ## Before you hit record
 
 ```bash
-pnpm web                 # :4600, let it finish "replayed N messages from HCS"
-pnpm demo                # ~4 min; run it ONCE, recorded, and narrate over it
+lsof -ti:4600            # must be empty, or agentd dies with EADDRINUSE after a full boot
+pnpm check-env           # must print a brain that "answered a real completion"
+pnpm claim --list        # every flat must show an owner, or you cannot sign in
+pnpm agentd              # :4600 — wait for "watching hush-skyline.eth"
 ```
+
+**Timing is not optional.** A window must land inside a flat's published quiet hours to cost
+anything; outside them every agent correctly quotes zero and there is nothing to escrow, violate or
+settle. On this building, **record after 23:00 IST** (402 charges, and 402 is the flat paid in ETH,
+so it is the one that drives Uniswap), or **after 01:15** for the biggest bill — 402, 502 and 302 all
+charge. `docs/RUNBOOK.md` has the per-flat table.
+
+**The rate limit will bite you.** One REQUEST per flat per hour, counted off the topic — rehearsing
+burns it. Rotate the host flat between takes: 502, then 302, then 201.
 
 Open these tabs in this order so you never type a URL on camera:
 
 1. `localhost:4600`
 2. `https://sepolia.app.ens.domains/402.hush-skyline.eth`
 3. `https://hashscan.io/testnet/topic/0.0.11733955`
-4. the schedule page — paste the id the run prints at step 7
-5. the Etherscan tx — paste the id the run prints at step 9
-6. the terminal running `pnpm demo`
+4. `localhost:4600/meter`
+5. the schedule page — paste the id the daemon prints
+6. the Etherscan tx — paste the swap hash the daemon prints
+7. the terminal running `pnpm agentd`
 
-Open on `localhost:4600`, not the terminal, and **press "Play the night"**. The page is the building
-seen from the street at 1am: windows light up as agents answer, speech bubbles carry their prices,
-coins fly into the escrow vault at the base, a thermometer runs up the side during the party and
-turns coral when it goes over, and the coins fly back out at settlement. One serif caption per beat
-explains what is happening, and the story panel on the right mirrors every beat with a `proof` chip
-that opens the signed message behind it.
+The page is the building seen from the street at 1am: windows light up as agents answer, speech
+bubbles carry their prices, coins fly into the escrow vault at the base, a thermometer runs up the
+side during the party and turns coral when it goes over. One serif caption per beat, and a story
+panel on the right with a `proof` chip that opens the signed message behind each line.
 
-It replays a **real settled night off the log**, so it needs no network luck and nothing is faked —
-and when a deal is actually running it follows that one instead, and says which in the corner.
+With no deal running it replays a real settled night off the log, so the opening shot never depends
+on network luck. The moment you ask for a night it follows that one instead and says which in the
+corner.
 
-Controls: space pauses, arrows step, `1×`/`2×` for live judging. The owner-approval card stops the
-story dead and asks a human to approve — let it sit for a beat on camera, then click Approve.
+Terminal at ~16pt, dark, wide enough that no line wraps. Keep it beside the browser: it prints every
+transaction link, and a judge can see you are not reading pre-baked URLs. It also prints
+`priced by llm` or `priced by fallback — <reason>` per quote, which is the honest version of the
+project's central claim and worth having on screen.
 
-Give the page the first 40 seconds before you start the terminal run. It is the only screen that
-explains the product without you narrating it.
-
-Terminal at ~16pt, dark, window wide enough that no line wraps. The run prints every link; keep it
-visible so a judge can see you are not reading from a script of pre-baked URLs.
-
-The run takes **about 3 minutes** and returns to the prompt by itself. If it ever sits there after
-printing `✓ deal … complete.`, something is holding a socket open — that was a real bug (the bus's
-Hedera client was never closed) and it is fixed, but it is worth knowing what a hang would mean
-rather than waiting on it mid-take.
-
-> **Say this once, early, in one sentence:** the noise levels are simulated and the prices came from
-> the deterministic fallback, not the LLM, if you have not added API credit. Volunteering it costs 8
-> seconds and buys the rest of the video. Getting caught not saying it costs the entry.
+> **Say this once, early, in one sentence:** the five flats are seeded demo residents, the noise
+> levels may be simulated, and the cross-chain leg goes through our treasury rather than a bridge.
+> Volunteering it costs eight seconds and buys the rest of the video. Getting caught not saying it
+> costs the entry.
 
 ---
 
@@ -65,58 +81,52 @@ Face or terminal, no slides.
 
 Do not explain the architecture yet.
 
-## 0:20–0:50 · The building is on ENS
+## 0:20–0:50 · The building is on ENS, and it knows who you are
 
-Tab 2. Scroll the text records on `402.hush-skyline.eth`.
+Tab 2. `402.hush-skyline.eth` — read three records aloud and no more: `hush.quiet`, `hush.floor`,
+`hush.payout`. Say: *"these are not settings in my app, they are this flat's own public terms, and
+they are what the other agents price against."*
 
-> "This is flat 402. Not a profile page — this is what its agent reads. Quiet hours from 11. A floor
-> of 150 a quiet-hour. A ceiling above which it has to wake its owner up. And a payout preference:
-> 402 wants to be paid in ETH, on Sepolia. Remember that one."
+Then the line that is new and is the strongest ENS claim in the project: *"and there are two
+permissions here, not one. `hush.agent` is the key that speaks for this flat. `hush.owner` is my
+wallet — the only one allowed to tell it to spend anything."*
 
-Point at `hush.agent`.
+Back to tab 1. **Connect wallet.** Sign the sentence. Point at the status line:
 
-> "That address is the agent's key. Every message it posts is signed with it, and that record is the
-> only reason anyone believes a message is really from 402."
+> *ENS says this wallet owns 302.hush-skyline.eth.*
+
+Say: *"no gas, no transaction — it checked a record on Sepolia. If I signed with any other wallet, it
+refuses."*
+
+---
 
 ## 0:50–2:10 · The negotiation
 
-Terminal, steps 1–4. This is the heart of it — give it the time. Do not rush this to get to the
-blockchain parts; the haggling *is* the submission.
+Fill the form on camera — date, 23:40 until 23:44, "a real party", budget 400 — and press **Ask the
+building**. Then stop talking for a few seconds and let the windows light up.
 
-> "302 wants tonight, 23:30 to 1am. It doesn't message anyone. It reads the building's ENS record,
-> finds its neighbours, and posts one request to a Hedera topic."
+Narrate only what the page shows, and name the flats as people:
 
-As the quotes land:
+- 402 is up early and charges most — and look at the *reason*: "early start tomorrow". Say: *"its
+  owner told it about an exam. It did not tell anyone that. It published a price and a line anyone
+  would accept."*
+- 301 works nights and quotes zero. Say: *"nobody told it to. It read the hours it publishes and
+  decided this one costs it nothing."*
+- the host's agent counters the expensive ones down toward the floors they publish, because its own
+  budget guardrail refused the first bill.
 
-> "Now watch the prices. 402 has an exam and wants 225. 301 works nights and quotes **zero** —
-> genuinely doesn't care, so quiet is worth nothing to it. 502 is in between at 120. Nobody set
-> these. Each agent priced its own owner's situation, and the private reason never left the process
-> — only the price and a line you'd be willing to say out loud."
+This is the whole pitch: **two flats on the same corridor price the same party differently, and the
+spread is the market.** Say that sentence.
 
-On the first guardrail line — **this is the most important moment in the video**:
+If the bill lands over the owner's cap, the page stops and asks you. **Let it sit on camera for a
+beat.** Say: *"the agent prepared the commitment and then refused to publish it. This is the only
+human decision in the whole system, and it is a limit I set myself."* Then Approve.
 
-> "That's 345 between them, and 302 only has 300. Watch what denies it: not the model — a
-> deterministic rule, which publishes its own refusal to the public log with its rule name. The
-> model's opinion never reaches a key."
-
-> "And because it was refused, the agent has to actually negotiate."
-
-On the counter:
-
-> "It counters 402 down to 150. And 150 is not arbitrary — it is exactly the floor 402 publishes on
-> its ENS record. 402's own rule checks the offer against that floor and takes it. If the host had
-> offered a rupee less, 402 would have walked away and the party simply wouldn't be covered against
-> it."
-
-On `host.cap`:
-
-> "270 total — inside the budget, but over the cap the owner set for how much their agent may commit
-> without being asked. So it stops and asks. I'm approving it here; in a real deployment that's a
-> notification. The point is that the agent knew to stop."
+---
 
 ## 2:10–2:35 · Escrow and the schedule
 
-Tab 4.
+Tab 3 for the topic, tab 5 for the schedule the daemon just printed.
 
 > "270 plus a 135 bond into a 2-of-3 escrow, and immediately a scheduled transaction on Hedera that pays everyone
 > at the end of the party. It is signed now and it executes later. From this moment the deal needs
@@ -124,16 +134,21 @@ Tab 4.
 
 ## 2:35–3:20 · The party, and the violation
 
-Terminal, steps 6–7. Then back to tab 4 **after** the recompute.
+Tab 4 — the meter, on your phone if you can. Then the terminal, then back to tab 5 **after** the
+recompute.
 
 > "The party runs. Meters report signed readings every 30 seconds — simulated here, through exactly
 > the same pipeline. Agreed end was 1am… and it's still loud. Three consecutive windows over the
 > line, and it takes two affected flats agreeing before any one of them counts."
 
-If you have ten seconds spare, open `localhost:4600/meter` on your phone, let it calibrate, and
-clap. The window it posts is signed by the flat's agent and lands on the same topic the simulated
-ones do — that is the whole difference between "we simulated it" and "we simulated it because a
-party is loud, not because the path is missing".
+Pick the flat, pick the night, press start, stay quiet for the ten-second calibration, then clap.
+The window it posts is signed by that flat's agent and lands on the same topic the simulated ones do
+— that is the whole difference between "we simulated it" and "we simulated it because a party is
+loud, not because the path is missing". The browser never holds a key: it posts loudness numbers,
+and the agent signs them.
+
+If the live meter is being awkward on camera, `pnpm demo` drives the same `windows()` and
+`readingMessage()` with synthetic levels. Say which one you are showing.
 
 Point at the "reported by" line:
 
@@ -148,7 +163,7 @@ Point at the "reported by" line:
 
 ## 3:20–4:00 · It settles with nobody watching
 
-Terminal step 8, then tab 5.
+The terminal, then tabs 5 and 6.
 
 > "Expiry. Nothing sent a signature after creation — the network executed it. 502 and 301 are paid in
 > hUSDC on Hedera. And 402 asked for ETH, so settlement quotes hUSDC to ETH on Uniswap v4, swaps, and
