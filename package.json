@@ -18,7 +18,8 @@
     "demo": "tsx scripts/demo-run.ts",
     "web": "tsx apps/web/server.ts",
     "agentd": "tsx scripts/agentd.ts",
-    "ask": "tsx scripts/ask.ts"
+    "ask": "tsx scripts/ask.ts",
+    "balances": "tsx scripts/balances.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

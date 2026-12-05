@@ -22,6 +22,8 @@ import { createDaemon, ensDirectory } from "../apps/agentd/src/daemon.js";
 import { loadFlatConfigs } from "../apps/agentd/src/config.js";
 import { pickLlm } from "../apps/agentd/src/brain/llm.js";
 import type { AgentConfig } from "../apps/agentd/src/agent/index.js";
+import { createSettlement, type Award } from "../apps/agentd/src/settle/index.js";
+import { privateKey } from "@hush/hedera";
 import { need, needHexKey } from "./env.js";
 
 const building = need("HUSH_BUILDING_NAME");
@@ -53,16 +55,102 @@ const picked = pickLlm();
 console.log(`brain: ${picked.source}`);
 
 const rules = await directory.rules();
+
+/**
+ * Grace between the end of the agreed window and the settlement firing. Long
+ * enough that a meter reporting the last seconds of a party still lands before
+ * the money moves, short enough that nobody waits up for it.
+ */
+const GRACE_SECONDS = Number(process.env["HUSH_GRACE_SECONDS"] ?? 300);
+
+/**
+ * The money. One settlement client per flat this process hosts, because the
+ * funds leave *that flat's own* Hedera account and are signed with that flat's
+ * own key — a host pays for its own party, and no agent here can spend from a
+ * neighbour's account.
+ *
+ * Built lazily: most flats never host anything, and creating a Hedera client
+ * for each of five agents at boot would open five connections to wait on.
+ */
+const settlements = new Map<string, ReturnType<typeof createSettlement>>();
+const settlementFor = (label: string): ReturnType<typeof createSettlement> => {
+  let s = settlements.get(label);
+  if (!s) {
+    s = createSettlement({
+      host: { account: need(`HUSH_FLAT_${label}_ID`), key: privateKey(need(`HUSH_FLAT_${label}_KEY`)) },
+      treasury: { account: need("HUSH_TREASURY_ID"), key: privateKey(need("HUSH_TREASURY_KEY")) },
+      admin: privateKey(need("HEDERA_OPERATOR_KEY")),
+      token: need("HUSH_HTS_TOKEN_ID"),
+      log: (l) => console.log(`   ${l}`),
+    });
+    settlements.set(label, s);
+  }
+  return s;
+};
+
 const daemon = createDaemon({
   bus,
   store,
   brain: { llm: picked.llm },
   building,
   agents,
-  // Money is deliberately not wired in yet: an agreed deal is announced and
-  // held rather than funded, because `settle/` needs the host's Hedera key and
-  // deciding which process may spend is a separate decision from deciding what
-  // the agents conclude.
+  /**
+   * An agreed night becomes money here, and this is the only place in the
+   * process that can move any.
+   *
+   * Where it goes is read from **ENS at this moment**, never from config: a
+   * payout address is the neighbour's to change, and §6 refuses to pay an
+   * address that does not resolve right now. The schedule is set against the
+   * real end of the agreed window, so the transfer fires on its own hours
+   * later with every phone asleep — that is the auto-deduction, and it is
+   * signed before anybody goes to bed.
+   */
+  escrow: async ({ dealId, host, prices }) => {
+    const label = host.split(".")[0] ?? "";
+    const settle = settlementFor(label);
+    const deal = store.deal(dealId);
+    if (!deal) throw new Error(`${dealId} is not in the local cache, so its end time is unknown`);
+
+    const awards: Award[] = await Promise.all(
+      prices.map(async (p) => {
+        const profile = await directory.profileOf(p.flat);
+        return { flat: p.flat, hederaAccount: profile.hedera, amount: p.price, payout: profile.payout, address: profile.agent };
+      }),
+    );
+    // §6, and not a formality: re-resolve every recipient and refuse the lot if
+    // one has moved since it agreed.
+    settle.checkRecipients(
+      awards,
+      Object.fromEntries(awards.map((a) => [a.flat, a.hederaAccount])),
+    );
+
+    const total = prices.reduce((s, p) => s + p.price, 0);
+    const escrow = await settle.openEscrow(dealId, total);
+    console.log(`   escrow ${escrow.account.toString()}  https://hashscan.io/testnet/account/${escrow.account.toString()}`);
+
+    const endsIn = Math.round((Date.parse(deal.end_ts) - Date.now()) / 1000);
+    const expiresIn = Math.max(60, endsIn + GRACE_SECONDS);
+    const scheduleId = await settle.scheduleDefault(escrow, awards, expiresIn);
+    console.log(`   schedule ${scheduleId.toString()}  https://hashscan.io/testnet/schedule/${scheduleId.toString()}`);
+    console.log(`   fires ${Math.round(expiresIn / 60)} min from now, with nobody online`);
+
+    await bus.publish(
+      {
+        v: 1,
+        type: "ESCROWED",
+        dealId,
+        from: host,
+        ts: new Date().toISOString(),
+        body: {
+          escrowAccount: escrow.account.toString(),
+          amount: escrow.amount,
+          bond: escrow.bond,
+          scheduleId: scheduleId.toString(),
+        },
+      },
+      agents.find((a) => a.config.name === host)!.key,
+    );
+  },
 });
 
 const stop = await daemon.start((config) => ({
@@ -98,6 +186,7 @@ process.stdin.on("data", (chunk) => {
 
 const shutdown = (): void => {
   stop();
+  for (const s of settlements.values()) s.close();
   bus.close();
   store.close();
   console.log("\nagents stopped.");
