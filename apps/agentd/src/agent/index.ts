@@ -162,6 +162,9 @@ function agreed(rows: readonly MessageRow[]): { host: string; end: string; maxDb
   if (!req) return null;
   const host = String(req.sender);
   const request = body<Request>(req);
+  const hostCounters = ofType(rows, "COUNTER").filter((r) => r.sender === host);
+  const hostAccepts = ofType(rows, "ACCEPT").filter((r) => r.sender === host);
+
   /**
    * Both ways a flat ends up covered, because the escrow pays both.
    *
@@ -174,32 +177,44 @@ function agreed(rows: readonly MessageRow[]): { host: string; end: string; maxDb
    * its own reputation. Had 402 been the only flat charging, the night could
    * not have been policed at all.
    *
-   * `hostMaybeEscrow` already had this right; this is the same rule, read back
-   * off the log instead of recomputed, so who is paid and who is a witness can
-   * never disagree again.
+   * The reply has to match the offer, exactly as `hostMaybeEscrow` demands
+   * before it funds anything: an ACCEPT at some other number is not an
+   * acceptance, and treating it as one would let a flat write itself into a
+   * deal the host never agreed to.
    */
-  const accepts = [
-    ...ofType(rows, "ACCEPT").filter((r) => r.sender === host),
-    ...ofType(rows, "ACCEPT").filter(
-      (r) =>
-        r.recipient === host &&
-        ofType(rows, "COUNTER").some((c) => c.sender === host && c.recipient === r.sender),
-    ),
-  ];
+  const acceptedCounter = ofType(rows, "ACCEPT").filter((r) => {
+    if (r.recipient !== host) return false;
+    const offer = hostCounters.filter((c) => c.recipient === r.sender).at(-1);
+    return offer !== undefined && body<{ price: number }>(r).price === (body<{ price?: number }>(offer).price ?? 0);
+  });
   const affected = [
-    ...new Set(accepts.map((r) => String(r.sender === host ? r.recipient : r.sender)).filter(Boolean)),
-  ];
+    ...new Set([
+      ...hostAccepts.map((r) => String(r.recipient)),
+      ...acceptedCounter.map((r) => String(r.sender)),
+    ]).values(),
+  ].filter(Boolean);
   if (!affected.length) return null;
+
   /**
-   * The latest end the host committed to, over all of them. One deal is one
-   * window; if the terms somehow disagree, the host is held to the longest
-   * quiet it promised rather than the most convenient.
+   * Terms come only from what the host signed.
+   *
+   * Membership and terms are different questions, and answering both from the
+   * same pile of ACCEPTs let a neighbour set the end of the night: its own
+   * ACCEPT carries a `terms.endBy`, and the latest end wins, so one flat could
+   * push the agreed end far enough into the future that the past-end rule
+   * could never fire and the host could play music until morning. A
+   * counterparty does not get to write the contract. The end is the host's own
+   * ACCEPT terms, or the `end` on a COUNTER the host signed; the neighbour's
+   * reply only decides whether it is covered.
+   *
+   * The latest of those wins: if the host's own terms disagree, it is held to
+   * the longest quiet it promised rather than the most convenient.
    */
-  const ends = accepts
-    .map((r) => body<{ terms?: { endBy?: string } }>(r).terms?.endBy)
-    .filter((e): e is string => typeof e === "string");
-  const counters = ofType(rows, "COUNTER")
-    .filter((r) => r.sender === host)
+  const ends = [
+    ...hostAccepts.map((r) => body<{ terms?: { endBy?: string } }>(r).terms?.endBy),
+    ...hostCounters.map((r) => body<{ end?: string }>(r).end),
+  ].filter((e): e is string => typeof e === "string");
+  const counters = hostCounters
     .map((r) => body<{ maxDb?: number }>(r).maxDb)
     .filter((d): d is number => typeof d === "number");
   return {

@@ -52,28 +52,56 @@ where the host forfeits its bond.
 
 Every link below is a real testnet transaction made by this code.
 
+### One night, start to finish, on 6 Dec 2026
+
+Deal **`hush-1796502437673`** on [topic `0.0.11733955`](https://hashscan.io/testnet/topic/0.0.11733955).
+Nobody drove it but the person who asked for the night. Read down the sequence numbers.
+
+| seq | what happened |
+|---|---|
+| 3620 | `0xb963…186c` signed in — ENS says that wallet is `hush.owner` of 502 — and **asked for 02:03–02:11** |
+| 3621, 3622 | 201 and 301 **declined**: the window is outside the quiet hours they publish |
+| 3623 | 302 **quoted 60 hUSDC** |
+| 3624 | 402 **quoted 510 hUSDC** — priced by the model, from an owner context nobody else can read |
+| 3625 | the host **accepted 302** at its asking price |
+| 3626 | the host **countered 402** down to 150: 660 did not fit a 300 budget |
+| 3627 | 402 **accepted 150** — exactly the floor its own ENS record publishes |
+| 3628 | **escrow [`0.0.11751390`](https://hashscan.io/testnet/account/0.0.11751390)** funded with 315 hUSDC (210 prices + 105 bond), and **schedule [`0.0.11751391`](https://hashscan.io/testnet/schedule/0.0.11751391)** created to pay it out at the end of the window, `waitForExpiry` |
+| 3629–3634, 3636, 3637 | eight **signed readings**, from 402's and 302's meters, 97 dB against the 70 agreed |
+| 3635 | **402 and 302 both tried to report it; one VIOLATION went on the log**, published by 302, citing three consecutive windows of its own evidence |
+| — | the host **deleted `0.0.11751391`** and created **[`0.0.11751457`](https://hashscan.io/testnet/schedule/0.0.11751457)** with the bond redistributed: 402 → 225 hUSDC, 302 → 90 |
+| — | **the schedule executed on its own.** Nobody signed anything at expiry |
+| — | 402's `hush.payout` asks for ETH, so 225 hUSDC was quoted and **[swapped on Uniswap v4](https://sepolia.etherscan.io/tx/0xf91cfe08afffd5562c66cbd40802bbf19d5e3110d5d8bbec5db912c1f62b240c)** to 0.002235 ETH, sent to the address resolved from 402's own name |
+| 3638 | **SETTLED**, with both legs and both transaction ids |
+| — | the agents wrote their own reputations with their own keys: [302](https://sepolia.etherscan.io/tx/0xe6cb8e331044bb03927de0903bb94c72d19b3b6011ac35702b819ed1057f92f2), [502](https://sepolia.etherscan.io/tx/0x4eaef938b8479aee8f7e468680baf80d2c3d6392120d1c32cef9ac4f17bd66bb) — the host's now records a broken deal |
+
+Two flats on the same corridor priced the same hour at 510 and 60, and the host haggled one of them
+to its published floor. That spread is the product.
+
+**Two things that run did not do, and one it got wrong.** 402 never wrote its reputation, because a
+flat that accepted the host's *counter* was not counted as party to its own deal — found by this run,
+fixed, and covered by tests, but the fix has not yet had a full live night of its own. And the
+above-cap approval hold did not appear, because 210 hUSDC fits under 502's 250 cap; the hold is
+proven separately, below.
+
+### The pieces, each on its own
+
 | | |
 |---|---|
 | Building, ENSv2 on Sepolia | [`hush-skyline.eth`](https://sepolia.app.ens.domains/hush-skyline.eth) — 5 flats as wildcard resolver records |
 | A flat's public profile | [`402.hush-skyline.eth`](https://sepolia.app.ens.domains/402.hush-skyline.eth) — quiet hours, floor, ceiling, payout, reputation |
-| **An agent writing its own flat's reputation with its own key** | [tx](https://sepolia.etherscan.io/tx/0xe3faba7bb828f36e2e322dc22a6475f26e093bb7f5c49374b6c074800625d7c8) |
+| A flat's owner, on chain | `hush.owner` on each flat — the wallet that may *instruct* its agent, distinct from `hush.agent`, which may *speak* for it |
+| An agent writing its own flat's reputation with its own key | [tx](https://sepolia.etherscan.io/tx/0xe3faba7bb828f36e2e322dc22a6475f26e093bb7f5c49374b6c074800625d7c8) |
 | The negotiation bus (no submit key) | [topic `0.0.11733955`](https://hashscan.io/testnet/topic/0.0.11733955) |
 | hUSDC (HTS, 6 dp) | [`0.0.11733952`](https://hashscan.io/testnet/token/0.0.11733952) |
-| **A settlement that executed unattended at expiry** | [schedule `0.0.11734035`](https://hashscan.io/testnet/schedule/0.0.11734035) |
-| **The violation path: deleted, replaced, bond redistributed** | [`0.0.11735042`](https://hashscan.io/testnet/schedule/0.0.11735042) → [`0.0.11735049`](https://hashscan.io/testnet/schedule/0.0.11735049) |
-| **A payout swapped to ETH for the flat whose ENS record asked for it** | [tx](https://sepolia.etherscan.io/tx/0x1caffa900f620cebcf9549b6a09af3edd2e683398740e08d10d49b6fbe543450) |
-
-| **A night asked for through the browser, priced, agreed and escrowed by the agents** | [deal `hush-1796476191344`](https://hashscan.io/testnet/topic/0.0.11733955) → escrow [`0.0.11745946`](https://hashscan.io/testnet/account/0.0.11745946), schedule [`0.0.11745947`](https://hashscan.io/testnet/schedule/0.0.11745947) |
-| A flat's owner, on chain | `hush.owner` on each flat — the wallet that may instruct its agent |
+| An earlier unattended settlement | [schedule `0.0.11734035`](https://hashscan.io/testnet/schedule/0.0.11734035) |
+| An earlier violation path | [`0.0.11735042`](https://hashscan.io/testnet/schedule/0.0.11735042) → [`0.0.11735049`](https://hashscan.io/testnet/schedule/0.0.11735049) |
+| An earlier Uniswap payout | [tx](https://sepolia.etherscan.io/tx/0x1caffa900f620cebcf9549b6a09af3edd2e683398740e08d10d49b6fbe543450) |
+| A night asked for through the browser | [deal `hush-1796476191344`](https://hashscan.io/testnet/topic/0.0.11733955) → escrow [`0.0.11745946`](https://hashscan.io/testnet/account/0.0.11745946), schedule [`0.0.11745947`](https://hashscan.io/testnet/schedule/0.0.11745947) |
+| **The above-cap hold, refusing to spend without its owner** | deal `hush-1796479461552`: 270 hUSDC agreed against a 300 budget and a 250 cap — the host agent prepared the commitment, published nothing, and waited. It was never approved, so nothing moved. That is the whole point of it |
 
 `pnpm agentd` runs the agents against these live testnets and serves the page that drives them.
 `pnpm demo` runs the same story top-to-bottom as a script.
-
-The deal in that last row is worth opening, because it is the one that shows the market working
-rather than being described: two flats quoted real money (150 and 60 hUSDC) because the window ran
-into *their* published quiet hours, and two quoted zero because it did not run into theirs. Nobody
-told them which. The host committed 210, escrowed it with a 105 bond, and scheduled the payout for
-the end of the window before the party had started.
 
 ---
 

@@ -572,6 +572,39 @@ describe("a funded deal reaching its end", () => {
     expect(out.find((i) => i.kind === "rep")).toMatchObject({ kept: true });
   });
 
+  /**
+   * A neighbour's ACCEPT carries `terms.endBy`, and the latest end wins. If
+   * membership and terms were read from the same pile of ACCEPTs, one flat
+   * could set the end of the night to next week and the past-end rule could
+   * never fire again.
+   */
+  it("a neighbour cannot set the end of the night in its own acceptance", async () => {
+    const rows = [
+      row(request),
+      row({ v: 1, type: "QUOTE", dealId: DEAL, from: n("502"), to: n("302"), ts, body: { price: 90_000_000, currency: "USDC", reason: "late" } }),
+      row({ v: 1, type: "COUNTER", dealId: DEAL, from: n("302"), to: n("502"), ts, body: { price: 40_000_000 } }),
+      // Agreed window ends at END; 502 claims it ends a week later.
+      row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n("502"), to: n("302"), ts, body: { price: 40_000_000, terms: { endBy: new Date(endMs + 7 * 86_400_000).toISOString() } } }),
+      row({ v: 1, type: "ESCROWED", dealId: DEAL, from: n("302"), ts, body: { escrowAccount: "0.0.900", amount: 40_000_000, bond: 20_000_000, scheduleId: "0.0.901" } }),
+      // Quiet enough during the window, but still going after the agreed end.
+      ...loud(n("502"), 3),
+    ];
+    const msgs = publishes(await react(ctxFor("502", { history: () => rows }), last(rows)));
+    expect(msgs[0]?.type).toBe("VIOLATION");
+  });
+
+  it("an acceptance at a price the host never offered is not an acceptance", async () => {
+    const rows = [
+      row(request),
+      row({ v: 1, type: "QUOTE", dealId: DEAL, from: n("502"), to: n("302"), ts, body: { price: 90_000_000, currency: "USDC", reason: "late" } }),
+      row({ v: 1, type: "COUNTER", dealId: DEAL, from: n("302"), to: n("502"), ts, body: { price: 40_000_000 } }),
+      row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n("502"), to: n("302"), ts, body: { price: 85_000_000, terms: { endBy: END } } }),
+      row({ v: 1, type: "ESCROWED", dealId: DEAL, from: n("302"), ts, body: { escrowAccount: "0.0.900", amount: 40_000_000, bond: 20_000_000, scheduleId: "0.0.901" } }),
+      ...loud(n("502"), 3),
+    ];
+    expect(publishes(await react(ctxFor("502", { history: () => rows }), last(rows)))).toHaveLength(0);
+  });
+
   it("a flat the host only countered, with no reply, is still not party to it", async () => {
     const rows = [row(request), ...counteredIn("502").slice(0, 2), ...loud(n("502"), 3)];
     expect(publishes(await react(ctxFor("502", { history: () => rows }), last(rows)))).toHaveLength(0);
