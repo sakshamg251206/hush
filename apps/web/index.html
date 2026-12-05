@@ -88,6 +88,9 @@
     display: flex; flex-direction: column;
   }
   .tower { margin: auto 0; width: 100%; display: flex; gap: 1.1rem; justify-content: center; align-items: stretch; }
+  /* Balances the meter's column so the building sits in the middle of the sky
+     and the two bubble gutters are the same width. */
+  .tower::before { content: ""; width: 70px; flex: none; }
   .block { width: min(100%, 420px); display: flex; flex-direction: column; justify-content: flex-end; }
   .moon {
     position: absolute; top: 26px; right: 64px; width: 54px; height: 54px; border-radius: 50%;
@@ -213,7 +216,7 @@
   .controls { display: flex; align-items: center; gap: 0.5rem; justify-content: center; padding: 0.4rem 0 1.2rem; flex-wrap: wrap; }
   .controls .hint { color: var(--muted); font-size: 0.75rem; margin-left: 0.4rem; }
   .flag {
-    position: absolute; left: 1.2rem; top: 1.2rem; z-index: 2;
+    flex: none; z-index: 2;
     font-family: var(--mono); font-size: 0.68rem; color: var(--muted);
     border: 1px solid var(--line); border-radius: 999px; padding: 0.25rem 0.6rem;
     display: flex; align-items: center; gap: 0.4rem;
@@ -326,6 +329,30 @@
   .art .v { width: 42px; height: 26px; border-radius: 6px; border: 1px solid var(--money); box-shadow: 0 0 16px rgba(61,220,151,.25); }
   .intro .row { display: flex; gap: 0.7rem; justify-content: center; margin-top: 1.4rem; }
 
+
+  /* ── organisation ─────────────────────────────────────── */
+  .bar .lede {
+    margin: 0; max-width: 34rem; color: var(--muted); font-size: 0.86rem; line-height: 1.45;
+    border-left: 1px solid var(--line); padding-left: 1.2rem;
+  }
+  .head { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+  .terms {
+    font-family: var(--mono); font-size: 0.68rem; color: var(--muted); line-height: 1.7; padding-left: 0.2rem;
+  }
+  .terms b { color: var(--text); font-weight: 500; }
+  .controls {
+    margin-top: 0.9rem; padding: 0.7rem 0.9rem;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--night-2);
+    justify-content: flex-start;
+  }
+  .controls .group { display: flex; gap: 0.4rem; }
+  .controls .group .ghost { min-width: 2.6rem; text-align: center; }
+  .controls .hint { margin-left: auto; }
+  .part { padding-top: 2.4rem; }
+  .parthead { margin: 0; font: 400 1.5rem/1.1 var(--serif); }
+  .partsub { margin: 0.3rem 0 1rem; color: var(--muted); font-size: 0.85rem; max-width: 70ch; }
+  .part details { margin-top: 0; border-top: 1px solid var(--line); }
+
   .foot { max-width: 1440px; margin: 0 auto; padding: 0 1.6rem 3rem; color: var(--muted); font-size: 0.8rem; position: relative; z-index: 1; }
   .foot p { max-width: 72ch; }
 
@@ -335,8 +362,12 @@
   }
   @media (max-width: 640px) {
     .bar { padding: 0.8rem 1rem; gap: 0.7rem; }
+    .bar .lede { border-left: 0; padding-left: 0; font-size: 0.82rem; }
+    .controls { flex-wrap: wrap; }
+    .controls .hint { margin-left: 0; width: 100%; }
     .stage, .sheetwrap, .foot { padding-left: 1rem; padding-right: 1rem; }
-    .scene { padding: 3.4rem 0.8rem 1rem; min-height: 440px; }
+    .scene { padding: 1rem 0.8rem; min-height: 440px; }
+    .tower::before { display: none; }
     .moon { top: 14px; right: 22px; width: 38px; height: 38px; }
     .win { min-height: 64px; }
     .captions { font-size: 1.15rem; }
@@ -350,17 +381,19 @@
 
 <header class="bar">
   <span class="wordmark">HUSH</span>
-  <span class="addr" id="addr"></span>
+  <p class="lede">Neighbours' agents price a loud night, haggle over it, hold the money and pay out — by themselves.</p>
   <span class="grow"></span>
+  <span class="addr" id="addr"></span>
   <label class="addr">night <select id="pick"></select></label>
-  <button class="ghost" id="speed" aria-pressed="false">1×</button>
-  <button class="play" id="play">▶ Play the night</button>
 </header>
 
 <main class="stage">
   <section>
     <div class="scene" id="scene">
-      <div class="flag" id="flag"><i></i><span id="flagtext">waiting</span></div>
+      <div class="head">
+        <div class="flag" id="flag"><i></i><span id="flagtext">waiting</span></div>
+        <div class="terms" id="terms"></div>
+      </div>
       <div class="moon"></div>
       <div class="stars" id="stars"></div>
 
@@ -386,10 +419,14 @@
     </div>
 
     <div class="controls">
-      <button class="ghost" id="back">← back</button>
-      <button class="ghost" id="next">next →</button>
-      <button class="ghost" id="restart">restart</button>
-      <span class="hint">space pauses · arrows step</span>
+      <button class="play" id="play">▶ Play the night</button>
+      <span class="group">
+        <button class="ghost" id="back" aria-label="previous beat">←</button>
+        <button class="ghost" id="next" aria-label="next beat">→</button>
+        <button class="ghost" id="restart">restart</button>
+        <button class="ghost" id="speed" aria-pressed="false">1×</button>
+      </span>
+      <span class="hint">space pauses, arrows step</span>
     </div>
   </section>
 
@@ -401,11 +438,19 @@
 </main>
 
 <div class="sheetwrap">
-  <div class="receipt" id="receipt" hidden></div>
-  <details>
-    <summary id="logsum">The signed log</summary>
-    <ul class="log" id="feed"></ul>
-  </details>
+  <section class="part" id="receiptpart" hidden>
+    <h2 class="parthead">The receipt</h2>
+    <p class="partsub">What each flat was actually paid, and the transaction that paid it.</p>
+    <div class="receipt" id="receipt"></div>
+  </section>
+  <section class="part">
+    <h2 class="parthead">The proof</h2>
+    <p class="partsub">Every message above, as it sits on the building's public topic. Anyone can post there, so each one is checked against the sender's own key before it counts.</p>
+    <details>
+      <summary id="logsum">The signed log</summary>
+      <ul class="log" id="feed"></ul>
+    </details>
+  </section>
 </div>
 
 <footer class="foot">
@@ -550,17 +595,26 @@
     // slides down past any bubble already sitting there, so two quotes in the
     // same breath never land on top of each other.
     const right = flat(name).endsWith("2");
+    const scene = $("scene").getBoundingClientRect();
+    const tower = $("facade").getBoundingClientRect();
+    const gutter = right ? scene.right - tower.right : tower.left - scene.left;
+    b.style.maxWidth = `${Math.max(120, gutter - 28)}px`;
+    b.dataset["side"] = right ? "r" : "l";
+    // Three at once per side is all the gutter holds; the oldest makes room
+    // rather than running off the bottom of the sky.
+    const sameSide = [...$("scene").querySelectorAll(".bubble")].filter((o) => o !== b && o.dataset["side"] === b.dataset["side"]);
+    while (sameSide.length >= 3) sameSide.shift()?.remove();
     let top = Math.max(8, c.y - 26);
-    for (const other of $("scene").querySelectorAll(".bubble")) {
-      if (other === b || other.dataset["side"] !== (right ? "r" : "l")) continue;
+    for (const other of [...$("scene").querySelectorAll(".bubble")]) {
+      if (other === b || !other.isConnected || other.dataset["side"] !== b.dataset["side"]) continue;
       const o = other.getBoundingClientRect(), s2 = $("scene").getBoundingClientRect();
       const oTop = o.top - s2.top;
       if (Math.abs(oTop - top) < o.height + 8) top = oTop + o.height + 8;
     }
-    b.dataset["side"] = right ? "r" : "l";
-    b.style.top = `${top}px`;
-    if (right) b.style.left = `${c.x + 34}px`;
-    else b.style.right = `${$("scene").clientWidth - c.x + 34}px`;
+    // Never let the last one in a stack hang off the bottom of the sky.
+    b.style.top = `${Math.max(8, Math.min(top, $("scene").clientHeight - b.offsetHeight - 12))}px`;
+    if (right) b.style.left = `${tower.right - scene.left + 14}px`;
+    else b.style.right = `${scene.right - tower.left + 14}px`;
     const anim = b.animate(
       [{ opacity: 0, transform: "scale(0.9) translateY(6px)" }, { opacity: 1, transform: "none" }],
       { duration: calm ? 1 : 260, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" },
@@ -872,7 +926,7 @@
     $("mercury").classList.remove("over");
     $("mercury").style.height = "0%";
     $("db").textContent = "—";
-    $("receipt").hidden = true;
+    $("receiptpart").hidden = true;
     for (const b of $("scene").querySelectorAll(".bubble, .coin, .ripple, .paid")) b.remove();
     closeApprove();
   }
@@ -997,7 +1051,7 @@
     if (ctx.topicId) reps.append(link(hashscan("topic", ctx.topicId), "the whole log on HashScan"));
     if (escrow) reps.append(link(hashscan("account", escrow.escrowAccount), `escrow ${escrow.escrowAccount}`));
     r.append(reps);
-    r.hidden = false;
+    $("receiptpart").hidden = false;
   }
 
   /* ── log ────────────────────────────────────────────────── */
@@ -1045,6 +1099,15 @@
     player.load(beats);
     drawLog(d.messages);
     if (at >= 0 && at < beats.length) { player.i = at; replayTo(at); } else reset();
+    const b0 = d.messages.find((m) => m.type === "REQUEST")?.body ?? {};
+    $("terms").replaceChildren();
+    if (b0.start) {
+      const nice = new Date(b0.start).toUTCString().slice(0, 3);
+      $("terms").append(el("div", null, `${nice} ${hhmm(b0.start)}–${hhmm(b0.end)} · up to ${b0.maxDb} dB`));
+      const who = el("div");
+      who.append(document.createTextNode("asked by "), el("b", null, `Flat ${flat(host)}`));
+      $("terms").append(who);
+    }
     const settled = d.deal?.status === "settled";
     $("flag").className = `flag ${settled ? "replay" : "live"}`;
     $("flagtext").textContent = settled ? "replaying a settled night from the log" : `live — ${d.deal?.status ?? "open"}`;
