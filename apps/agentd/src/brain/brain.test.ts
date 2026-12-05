@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { anthropicLlm, openaiLlm } from "./llm.js";
 import {
   BUILDING_RULES,
   extractJson,
@@ -242,5 +243,57 @@ describe("extractJson", () => {
 
   it("throws when there is no object", () => {
     expect(() => extractJson("I would rather not")).toThrow(/no JSON object/);
+  });
+});
+
+/**
+ * Which key the brain uses is a configuration decision that is invisible when it
+ * goes wrong: the only symptom is the word "fallback" in a log line, and every
+ * price silently comes from a formula instead of an agent. So it gets a test.
+ */
+describe("finding a brain to use", () => {
+  const vars = ["HUSH_LLM_KEY", "HUSH_LLM_BASE_URL", "HUSH_LLM_MODEL", "GROQ_API_KEY", "ANTHROPIC_API_KEY"] as const;
+  let saved: Record<string, string | undefined>;
+  beforeEach(() => {
+    saved = Object.fromEntries(vars.map((v) => [v, process.env[v]]));
+    for (const v of vars) delete process.env[v];
+  });
+  afterEach(() => {
+    for (const v of vars) {
+      const was = saved[v];
+      if (was === undefined) delete process.env[v];
+      else process.env[v] = was;
+    }
+  });
+
+  it("recognises a Groq key on its own, without it being copied anywhere", () => {
+    process.env["GROQ_API_KEY"] = "gsk-test";
+    process.env["HUSH_LLM_MODEL"] = "some/model";
+    expect(openaiLlm()).not.toBeNull();
+  });
+
+  it("still needs a model id, because guessing one is a 404 at the worst moment", () => {
+    process.env["GROQ_API_KEY"] = "gsk-test";
+    expect(openaiLlm()).toBeNull();
+  });
+
+  it("does not assume Groq's endpoint for somebody else's key", () => {
+    process.env["HUSH_LLM_KEY"] = "sk-somebody-else";
+    process.env["HUSH_LLM_MODEL"] = "some/model";
+    // No base URL: a key for an unknown provider has nowhere to go, and
+    // defaulting it to Groq would send that key to the wrong company.
+    expect(openaiLlm()).toBeNull();
+  });
+
+  it("an explicit base URL always wins", () => {
+    process.env["GROQ_API_KEY"] = "gsk-test";
+    process.env["HUSH_LLM_BASE_URL"] = "https://example.invalid/v1";
+    process.env["HUSH_LLM_MODEL"] = "some/model";
+    expect(openaiLlm()).not.toBeNull();
+  });
+
+  it("no key at all is a supported state, not an error", () => {
+    expect(openaiLlm()).toBeNull();
+    expect(anthropicLlm()).toBeNull();
   });
 });

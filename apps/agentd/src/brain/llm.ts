@@ -56,8 +56,20 @@ export function anthropicLlm(opts: { apiKey?: string | undefined; model?: string
 export function openaiLlm(
   opts: { apiKey?: string | undefined; baseUrl?: string | undefined; model?: string | undefined } = {},
 ): Llm | null {
-  const apiKey = opts.apiKey ?? process.env["HUSH_LLM_KEY"];
-  const baseUrl = (opts.baseUrl ?? process.env["HUSH_LLM_BASE_URL"] ?? "").replace(/\/$/, "");
+  /**
+   * One key, one place.
+   *
+   * `GROQ_API_KEY` is recognised directly rather than needing to be copied into
+   * `HUSH_LLM_KEY`, because copying a secret into a second variable means the
+   * two can diverge — rotate one and the brain keeps quietly using the stale
+   * one, with nothing to see but the word "fallback" in a log line. The base URL
+   * is not a guess: this endpoint was verified against this key on 2026-12-05
+   * with both a models listing and a real chat completion.
+   */
+  const groq = process.env["GROQ_API_KEY"];
+  const apiKey = opts.apiKey ?? process.env["HUSH_LLM_KEY"] ?? groq;
+  const fallbackBase = apiKey && apiKey === groq ? "https://api.groq.com/openai/v1" : "";
+  const baseUrl = (opts.baseUrl ?? process.env["HUSH_LLM_BASE_URL"] ?? fallbackBase).replace(/\/$/, "");
   const model = opts.model ?? process.env["HUSH_LLM_MODEL"];
   if (!apiKey || !baseUrl || !model) return null;
   return async ({ system, user }) => {

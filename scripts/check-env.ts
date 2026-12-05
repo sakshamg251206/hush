@@ -86,8 +86,17 @@ need("HEDERA_OPERATOR_KEY");
 // every quote, which is a supported state. But it is a weaker demo, so say so
 // rather than passing silently.
 const anthropic = process.env["ANTHROPIC_API_KEY"] ?? "";
-const llmBase = (process.env["HUSH_LLM_BASE_URL"] ?? "").replace(/\/$/, "");
-const llmKey = process.env["HUSH_LLM_KEY"] ?? "";
+/**
+ * The same lookup `openaiLlm` does, including recognising GROQ_API_KEY on its
+ * own. A check that looks in different places from the code it checks is worse
+ * than no check: this file once reported a working brain while the daemon priced
+ * every quote with a formula.
+ */
+const groqKey = process.env["GROQ_API_KEY"] ?? "";
+const llmKey = process.env["HUSH_LLM_KEY"] ?? groqKey;
+const llmBase = (
+  process.env["HUSH_LLM_BASE_URL"] ?? (llmKey && llmKey === groqKey ? "https://api.groq.com/openai/v1" : "")
+).replace(/\/$/, "");
 const llmModel = process.env["HUSH_LLM_MODEL"] ?? "";
 
 /**
