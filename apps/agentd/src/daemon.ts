@@ -26,6 +26,14 @@ export type DaemonDeps = {
   agents: { config: AgentConfig; key: Hex }[];
   /** Fund an agreed deal. Separate because it is the only step that moves money. */
   escrow?: (args: { dealId: string; host: string; prices: { flat: string; price: number }[] }) => Promise<void>;
+  /**
+   * Replace a funded deal's pending settlement after a proven violation, and
+   * pay out whatever the new split says. Separate from `escrow` for the same
+   * reason: it is the second and last place in the process that moves money.
+   */
+  recompute?: (args: { dealId: string; host: string; evidence: string[] }) => Promise<void>;
+  /** Write one flat's `hush.rep` to ENS with that flat's own agent key. */
+  rep?: (args: { flat: string; dealId: string; kept: boolean }) => Promise<void>;
   log?: (line: string) => void;
   now?: () => number;
 };
@@ -40,6 +48,15 @@ export function createDaemon(deps: DaemonDeps) {
   const log = deps.log ?? ((l: string) => console.log(l));
   const now = deps.now ?? (() => Date.now());
   const pending = new Map<string, Pending>();
+  /**
+   * When each flat last asked for a night, as *this process* knows it.
+   *
+   * The rate limit reads the topic, and the topic lags by a poll interval: two
+   * requests a second apart both look back at a log where neither has appeared
+   * yet, and both are allowed. HCS stays the source of truth for history; this
+   * only closes the few seconds in which it cannot yet have the answer.
+   */
+  const askedAt = new Map<string, number>();
   /**
    * One thing at a time, for the whole process. Bus messages and owner
    * approvals both end in intents that can move money, so they share a queue:
@@ -73,6 +90,23 @@ export function createDaemon(deps: DaemonDeps) {
               `\n  to refuse it: decline ${intent.dealId}\n`,
           );
         }
+      } else if (intent.kind === "recompute") {
+        if (!deps.recompute) {
+          log(`${agent.config.name}: would re-split ${intent.dealId} but this process cannot move money`);
+          continue;
+        }
+        /**
+         * Unlike escrow there is no claim to take here, because the thing that
+         * makes this idempotent is on chain: a schedule can only be deleted
+         * once, so a second attempt fails at `deleteSchedule` rather than
+         * paying anybody twice. The reactor also refuses once a SETTLED is on
+         * the log.
+         */
+        log(`${agent.config.name}: re-splitting ${intent.dealId} (${intent.why})`);
+        await deps.recompute({ dealId: intent.dealId, host: agent.config.name, evidence: intent.evidence });
+      } else if (intent.kind === "rep") {
+        if (!deps.rep) continue;
+        await deps.rep({ flat: agent.config.name, dealId: intent.dealId, kept: intent.kept });
       } else {
         if (!deps.escrow) {
           log(`${agent.config.name}: would escrow ${intent.dealId} but this process cannot move money`);
@@ -171,16 +205,25 @@ export function createDaemon(deps: DaemonDeps) {
          * now it guarded nothing. The history comes from the topic, so a
          * restart does not hand anybody a fresh hour.
          */
+        const justNow = askedAt.get(args.flat);
         const rate = guardrails.requestRate({
-          recent: deps.store
-            .messages()
-            .filter((m) => m.type === "REQUEST" && m.sender === args.flat && m.drop_reason === null)
-            .map((m) => Date.parse(m.msg_ts ?? "")),
+          recent: [
+            ...deps.store
+              .messages()
+              .filter((m) => m.type === "REQUEST" && m.sender === args.flat && m.drop_reason === null)
+              .map((m) => Date.parse(m.msg_ts ?? "")),
+            ...(justNow === undefined ? [] : [justNow]),
+          ],
           now: now(),
         });
         if (rate.decision !== "allow") throw new Error(`${rate.rule}: ${rate.detail}`);
 
         const dealId = `hush-${now()}`;
+        // Recorded before the publish and inside the serialised section, so a
+        // second caller is refused even if the first one's submission is still
+        // in flight — and even if it ultimately fails. Refusing a retry for an
+        // hour is the safe direction to be wrong in.
+        askedAt.set(args.flat, now());
         await perform(agent, [
           {
             kind: "publish",

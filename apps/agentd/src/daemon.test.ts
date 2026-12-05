@@ -232,3 +232,26 @@ describe("a person asks for a night", () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * The limit cannot wait for the topic.
+ *
+ * HCS is the source of truth for history, but it lags by a poll interval — so
+ * two requests a second apart both look back at a log where neither has
+ * appeared, and the limit that exists to stop exactly that would allow both.
+ */
+describe("the rate limit does not wait for the mirror node", () => {
+  it("refuses a second request before the first has come back off the topic", async () => {
+    const { daemon, publish } = harness();
+    const night = (h: number) => ({
+      start: new Date(Date.now() + h * 3_600_000).toISOString(),
+      end: new Date(Date.now() + (h + 2) * 3_600_000).toISOString(),
+      maxDb: 70,
+      kind: "party" as const,
+    });
+    await daemon.request({ flat: `302.${B}`, ...night(2) });
+    // Nothing has been ingested: `store.messages()` is still empty.
+    await expect(daemon.request({ flat: `302.${B}`, ...night(9) })).rejects.toThrow(/rate\.request/);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+});

@@ -335,6 +335,16 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
           return;
         }
 
+        /**
+         * Everything below is public — ENS records and a public append-only
+         * topic — so a page that reads it learns nothing it could not read off
+         * HashScan. The Host check is here anyway: it costs one comparison, and
+         * "it was only public data" is the sentence that precedes every
+         * accidental disclosure.
+         */
+        if (url.pathname.startsWith("/api/") && !ALLOWED_HOSTS.has(req.headers.host ?? ""))
+          throw new HttpError(403, "cross-origin");
+
         if (url.pathname === "/api/context") {
           send(res, 200, {
             building: deps.building,

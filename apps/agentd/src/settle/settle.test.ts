@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bondFor, shareBond, type Award } from "./index.js";
+import { legs, nextRep, settledBody } from "./finish.js";
 import { settlementSums } from "../guardrails/index.js";
 
 const award = (flat: string, amount: number): Award => ({
@@ -69,5 +70,59 @@ describe("shareBond", () => {
       payouts: penalised.map((a) => ({ to: a.flat, address: a.hederaAccount, amount: a.amount })),
     });
     expect(d.decision).toBe("deny");
+  });
+});
+
+describe("the receipt after the schedule fires", () => {
+  const award = (flat: string, amount: number, chain: "hedera" | "sepolia"): Award => ({
+    flat,
+    hederaAccount: "0.0.1",
+    amount,
+    payout: chain === "hedera" ? { chain, token: "USDC" } : { chain, token: "ETH" },
+    ...(chain === "sepolia" ? { address: `0x${"a".repeat(40)}` } : {}),
+  });
+
+  it("pays the Hedera legs from the schedule that moved them", () => {
+    const out = settledBody({
+      awards: [award("301.b.eth", 100, "hedera"), award("302.b.eth", 50, "hedera")],
+      scheduleId: "0.0.42",
+      swaps: [],
+      refund: 25,
+    });
+    expect(out.payouts.map((p) => p.tx)).toEqual(["0.0.42", "0.0.42"]);
+    expect(out.payouts.every((p) => p.chain === "hedera" && p.token === "hUSDC")).toBe(true);
+    expect(out.refund).toBe(25);
+  });
+
+  it("points a Sepolia leg at its own swap, in the token that was asked for", () => {
+    const out = settledBody({
+      awards: [award("402.b.eth", 500, "sepolia")],
+      scheduleId: "0.0.42",
+      swaps: [{ flat: "402.b.eth", token: "ETH", amountIn: 500, amountOut: "123", tx: "0xdead" }],
+      refund: 0,
+    });
+    expect(out.payouts).toEqual([{ to: "402.b.eth", amount: 500, chain: "sepolia", token: "ETH", tx: "0xdead" }]);
+  });
+
+  /**
+   * The log is the only auditable record, so a receipt that quietly drops a
+   * payout is worse than none: it would read as a completed deal while the
+   * money sat in the treasury.
+   */
+  it("refuses to publish a receipt that omits a payout", () => {
+    expect(() =>
+      settledBody({ awards: [award("402.b.eth", 500, "sepolia")], scheduleId: "0.0.42", swaps: [], refund: 0 }),
+    ).toThrow(/refusing to publish/);
+  });
+
+  it("separates what is done from what is still owed on another chain", () => {
+    const { onHedera, owedOnSepolia } = legs([award("301.b.eth", 1, "hedera"), award("402.b.eth", 2, "sepolia")]);
+    expect(onHedera.map((a) => a.flat)).toEqual(["301.b.eth"]);
+    expect(owedOnSepolia.map((a) => a.flat)).toEqual(["402.b.eth"]);
+  });
+
+  it("counts a kept deal and a broken one differently, and never lies upward", () => {
+    expect(nextRep({ deals: 7, kept: 7, violations: 0 }, true)).toEqual({ deals: 8, kept: 8, violations: 0 });
+    expect(nextRep({ deals: 7, kept: 7, violations: 0 }, false)).toEqual({ deals: 8, kept: 7, violations: 1 });
   });
 });

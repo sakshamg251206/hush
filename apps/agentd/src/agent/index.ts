@@ -1,6 +1,7 @@
 import type { Message, Unsigned } from "@hush/protocol";
 import type { BuildingProfile, FlatProfile } from "@hush/ens";
 import { planHost, priceRequest, type Brain, type Request } from "../brain/index.js";
+import { detectViolation, type Reading } from "../meter/index.js";
 import { DEFAULT_TZ, quietMinutes, type Owner } from "../brain/fallback.js";
 import * as guardrails from "../guardrails/index.js";
 import type { MessageRow } from "../store/index.js";
@@ -17,6 +18,10 @@ import type { MessageRow } from "../store/index.js";
 export type Intent =
   | { kind: "publish"; msg: Unsigned; why: string }
   | { kind: "escrow"; dealId: string; prices: { flat: string; price: number }[]; why: string }
+  /** The host broke the deal: tear up the pending schedule and write a new split. */
+  | { kind: "recompute"; dealId: string; evidence: string[]; why: string }
+  /** Write this flat's own `hush.rep` to ENS, with its own key. */
+  | { kind: "rep"; dealId: string; kept: boolean; why: string }
   | { kind: "needs-human"; dealId: string; detail: string; resume: Intent[] }
   | { kind: "note"; line: string };
 
@@ -94,10 +99,23 @@ export async function react(ctx: AgentCtx, msg: Message): Promise<Intent[]> {
   const iAmHost = ofType(rows, "REQUEST")[0]?.sender === me;
 
   if (msg.from === me) {
-    // Own messages come back off the topic; re-deciding on them is how loops
-    // start. The one exception is the host's own ACCEPT, which is the moment it
-    // committed — and therefore the moment to check whether the deal is whole.
+    /**
+     * Own messages come back off the topic; re-deciding on them is how loops
+     * start. Three of them are not an echo but a trigger, and each is safe
+     * because what it leads to is guarded by something already on the log:
+     *
+     *  - the host's own ACCEPT is the moment it committed, so it is the moment
+     *    to check whether the deal is whole (and `hostMaybeEscrow` stops once
+     *    an ESCROWED exists);
+     *  - this flat's own READING is the most natural trigger there is — my
+     *    meter just heard something — and one VIOLATION on the log ends it;
+     *  - the host's own SETTLED is when the books close, and the reputation
+     *    write is idempotent in the only way that matters: it is computed from
+     *    the record on chain, not accumulated in memory.
+     */
     if (msg.type === "ACCEPT" && iAmHost) return hostMaybeEscrow(ctx, msg.dealId, rows);
+    if (msg.type === "READING") return neighbourWatch(ctx, msg.dealId, rows);
+    if (msg.type === "SETTLED") return partyRep(ctx, msg.dealId, rows);
     return [];
   }
 
@@ -107,7 +125,150 @@ export async function react(ctx: AgentCtx, msg: Message): Promise<Intent[]> {
   if (msg.type === "ACCEPT" && msg.to === me && iAmHost) return hostMaybeEscrow(ctx, msg.dealId, rows);
   if (msg.type === "DECLINE" && msg.to === me)
     return [{ kind: "note", line: `${msg.from} declined: ${(msg.body as { reason: string }).reason}` }];
+  // Past the handshake: these three are how a funded deal reaches an end.
+  if (msg.type === "READING") return neighbourWatch(ctx, msg.dealId, rows);
+  if (msg.type === "VIOLATION" && iAmHost) return hostRecompute(ctx, msg, rows);
+  if (msg.type === "SETTLED") return partyRep(ctx, msg.dealId, rows);
   return [];
+}
+
+/**
+ * What was actually agreed, as the public log records it — not what was first
+ * asked for.
+ *
+ * The meters judge the night against the agreed end, and the host may well have
+ * shortened the window to afford it: using `REQUEST.end` would let a host buy a
+ * short night and then be measured against a long one. The end therefore comes
+ * from the host's own ACCEPT terms, and `affected` is only the flats that are
+ * covered, because a reading from a flat that declined is not evidence about a
+ * deal it is not part of.
+ */
+function agreed(rows: readonly MessageRow[]): { host: string; end: string; maxDb: number; affected: string[] } | null {
+  const req = ofType(rows, "REQUEST")[0];
+  if (!req) return null;
+  const host = String(req.sender);
+  const request = body<Request>(req);
+  const accepts = ofType(rows, "ACCEPT").filter((r) => r.sender === host);
+  const affected = [...new Set(accepts.map((r) => String(r.recipient)).filter(Boolean))];
+  if (!affected.length) return null;
+  /**
+   * The latest end the host committed to, over all of them. One deal is one
+   * window; if the terms somehow disagree, the host is held to the longest
+   * quiet it promised rather than the most convenient.
+   */
+  const ends = accepts
+    .map((r) => body<{ terms?: { endBy?: string } }>(r).terms?.endBy)
+    .filter((e): e is string => typeof e === "string");
+  const counters = ofType(rows, "COUNTER")
+    .filter((r) => r.sender === host)
+    .map((r) => body<{ maxDb?: number }>(r).maxDb)
+    .filter((d): d is number => typeof d === "number");
+  return {
+    host,
+    end: ends.sort().at(-1) ?? request.end,
+    maxDb: Math.min(request.maxDb, ...counters),
+    affected,
+  };
+}
+
+/**
+ * A neighbour reads the meters and says so.
+ *
+ * It reports only a deal it is itself covered by, and only when its **own**
+ * signed readings are part of the evidence. The host reporting its own offence
+ * is the one version no neighbour and no judge would believe, and a bystander
+ * reporting on a night it was not part of is not a witness. The rule is the
+ * deterministic one in `meter/`, over rows from the public log — so every
+ * neighbour and every judge replaying the topic reaches the same verdict.
+ */
+function neighbourWatch(ctx: AgentCtx, dealId: string, rows: readonly MessageRow[]): Intent[] {
+  const me = ctx.config.name;
+  const terms = agreed(rows);
+  if (!terms || terms.host === me || !terms.affected.includes(me)) return [];
+  const escrowed = ofType(rows, "ESCROWED").at(-1);
+  // Before the money is held there is nothing to penalise, and after a
+  // VIOLATION is on the log the point is already made.
+  if (!escrowed || ofType(rows, "VIOLATION").length > 0 || ofType(rows, "SETTLED").length > 0) return [];
+
+  const readings: Reading[] = ofType(rows, "READING")
+    .filter((r) => r.id !== null)
+    .map((r) => {
+      const b = body<{ windowStart: string; maxDb: number }>(r);
+      return { id: r.id as string, flat: String(r.sender), windowStart: b.windowStart, maxDb: b.maxDb };
+    });
+  const violation = detectViolation(readings, { end: terms.end, maxDb: terms.maxDb, affected: terms.affected });
+  if (!violation) return [];
+  const own = new Set(readings.filter((r) => r.flat === me).map((r) => r.id));
+  if (!violation.evidence.some((id) => own.has(id))) return [];
+
+  const { bond } = body<{ bond: number }>(escrowed);
+  return [
+    {
+      kind: "publish",
+      msg: {
+        v: 1,
+        type: "VIOLATION",
+        dealId,
+        from: me,
+        ts: new Date(ctx.now?.() ?? Date.now()).toISOString(),
+        body: { rule: violation.rule, evidence: violation.evidence, penalty: bond },
+      },
+      why: `my own meter is part of the evidence (${violation.evidence.length} windows)`,
+    },
+  ];
+}
+
+/**
+ * The host's agent, told in public that its owner broke the deal.
+ *
+ * It does not get to argue. The schedule that would have returned the bond is
+ * deleted and replaced with one that spreads it across the flats that were kept
+ * awake — signed by the host's own key, against its own money, because the
+ * alternative is an escrow that pays out as if nothing happened.
+ *
+ * It re-derives the verdict from the log rather than trusting the message: a
+ * VIOLATION is a claim by a neighbour, and a neighbour that could make the host
+ * forfeit a bond by asserting one would be a neighbour worth bribing.
+ */
+function hostRecompute(ctx: AgentCtx, msg: Message, rows: readonly MessageRow[]): Intent[] {
+  const terms = agreed(rows);
+  if (!terms) return [{ kind: "note", line: `violation on a deal with no agreed terms: ${msg.dealId}` }];
+  if (!ofType(rows, "ESCROWED").length) return [{ kind: "note", line: `${msg.dealId} is not funded; nothing to re-split` }];
+  if (ofType(rows, "SETTLED").length) return [{ kind: "note", line: `${msg.dealId} is already settled` }];
+
+  const readings: Reading[] = ofType(rows, "READING")
+    .filter((r) => r.id !== null)
+    .map((r) => {
+      const b = body<{ windowStart: string; maxDb: number }>(r);
+      return { id: r.id as string, flat: String(r.sender), windowStart: b.windowStart, maxDb: b.maxDb };
+    });
+  const mine = detectViolation(readings, { end: terms.end, maxDb: terms.maxDb, affected: terms.affected });
+  if (!mine)
+    return [
+      {
+        kind: "note",
+        line: `${msg.from} reported a violation on ${msg.dealId} that the readings on this topic do not support — not re-splitting`,
+      },
+    ];
+  return [{ kind: "recompute", dealId: msg.dealId, evidence: mine.evidence, why: `${mine.rule}, re-derived from the log` }];
+}
+
+/**
+ * The night is over and paid for, so each agent writes its own record of it.
+ *
+ * Its own, and only its own: the grant on the shared resolver is narrowed to
+ * `setText(…, "hush.rep")`, and an agent writing a neighbour's reputation —
+ * which that grant unfortunately permits (README's open trust assumptions) — is
+ * something this code declines to do even though the chain would allow it.
+ */
+function partyRep(ctx: AgentCtx, dealId: string, rows: readonly MessageRow[]): Intent[] {
+  const me = ctx.config.name;
+  const terms = agreed(rows);
+  if (!terms || (terms.host !== me && !terms.affected.includes(me))) return [];
+  const broken = ofType(rows, "VIOLATION").length > 0;
+  // A neighbour kept its side of any deal it did not host. The host kept its
+  // side only if nobody proved otherwise.
+  return [{ kind: "rep", dealId, kept: terms.host === me ? !broken : true, why: broken ? "the deal was broken" : "the deal was kept" }];
 }
 
 /**

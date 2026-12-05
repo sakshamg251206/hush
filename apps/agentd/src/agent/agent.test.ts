@@ -412,3 +412,217 @@ describe("the budget asked for binds the host", () => {
     expect(publishes(out).filter((m) => m.type === "ACCEPT")).toHaveLength(4);
   });
 });
+
+/**
+ * The tail of a deal: the part that used to exist only in the demo script.
+ *
+ * Everything here is a decision over rows from the public log, so the verdict a
+ * neighbour reaches, the verdict the host re-derives, and the verdict a judge
+ * replaying the topic reaches are the same verdict by construction.
+ */
+describe("a funded deal reaching its end", () => {
+  const END = "2026-12-06T01:00:00.000Z";
+  const endMs = Date.parse(END);
+
+  /** The log of a deal that was quoted, accepted by the host, and funded. */
+  const funded = (): MessageRow[] => {
+    const rows = [row(request)];
+    for (const label of ["402", "301"]) {
+      rows.push(
+        row({ v: 1, type: "QUOTE", dealId: DEAL, from: n(label), to: n("302"), ts, body: { price: 40_000_000, currency: "USDC", reason: "late" } }),
+      );
+      rows.push(
+        row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n("302"), to: n(label), ts, body: { price: 40_000_000, terms: { endBy: END } } }),
+      );
+    }
+    rows.push(
+      row({
+        v: 1,
+        type: "ESCROWED",
+        dealId: DEAL,
+        from: n("302"),
+        ts,
+        body: { escrowAccount: "0.0.900", amount: 80_000_000, bond: 40_000_000, scheduleId: "0.0.901" },
+      }),
+    );
+    return rows;
+  };
+
+  /** `n` consecutive 30s windows after the agreed end, from one flat, all loud. */
+  const loud = (flat: string, count: number, db = 78): MessageRow[] =>
+    Array.from({ length: count }, (_, i) =>
+      row({
+        v: 1,
+        type: "READING",
+        dealId: DEAL,
+        from: flat,
+        ts,
+        body: {
+          windowStart: new Date(endMs + i * 30_000).toISOString(),
+          windowEnd: new Date(endMs + (i + 1) * 30_000).toISOString(),
+          avgDb: db - 2,
+          maxDb: db,
+          n: 30,
+          hash: `0x${"1".repeat(64)}`,
+        },
+      }),
+    );
+
+  const last = (rows: MessageRow[]): Message => signed(JSON.parse(rows[rows.length - 1]!.raw) as Unsigned);
+
+  it("a kept-awake neighbour reports the violation its own meter proves", async () => {
+    const rows = [...funded(), ...loud(n("402"), 3)];
+    const out = await react(ctxFor("402", { history: () => rows }), last(rows));
+    const [msg] = publishes(out);
+    expect(msg?.type).toBe("VIOLATION");
+    expect((msg?.body as { evidence: string[] }).evidence).toHaveLength(3);
+    // The penalty named is the bond that is actually in escrow, from ESCROWED.
+    expect((msg?.body as { penalty: number }).penalty).toBe(40_000_000);
+  });
+
+  it("does not report a night that stayed inside the agreed terms", async () => {
+    const rows = funded();
+    rows.push(
+      ...Array.from({ length: 6 }, (_, i) =>
+        row({
+          v: 1,
+          type: "READING",
+          dealId: DEAL,
+          from: n("402"),
+          ts,
+          body: {
+            windowStart: new Date(endMs - (6 - i) * 30_000).toISOString(),
+            windowEnd: new Date(endMs - (5 - i) * 30_000).toISOString(),
+            avgDb: 60,
+            maxDb: 70,
+            n: 30,
+            hash: `0x${"2".repeat(64)}`,
+          },
+        }),
+      ),
+    );
+    expect(publishes(await react(ctxFor("402", { history: () => rows }), last(rows)))).toHaveLength(0);
+  });
+
+  /**
+   * The host reporting its own offence is the one version nobody would believe,
+   * and a bystander is not a witness.
+   */
+  it("neither the host nor a flat outside the deal reports it", async () => {
+    const rows = [...funded(), ...loud(n("402"), 3)];
+    expect(publishes(await react(ctxFor("302", { history: () => rows }), last(rows)))).toHaveLength(0);
+    expect(publishes(await react(ctxFor("502", { history: () => rows }), last(rows)))).toHaveLength(0);
+  });
+
+  it("will not report before the money is held", async () => {
+    const rows = funded().filter((r) => r.type !== "ESCROWED");
+    rows.push(...loud(n("402"), 3));
+    expect(publishes(await react(ctxFor("402", { history: () => rows }), last(rows)))).toHaveLength(0);
+  });
+
+  it("the host re-splits the bond when the log supports the claim", async () => {
+    const rows = [...funded(), ...loud(n("402"), 3)];
+    const claim = row({
+      v: 1,
+      type: "VIOLATION",
+      dealId: DEAL,
+      from: n("402"),
+      ts,
+      body: { rule: "past-end", evidence: [rows[rows.length - 1]!.id as string], penalty: 40_000_000 },
+    });
+    rows.push(claim);
+    const out = await react(ctxFor("302", { history: () => rows }), last(rows));
+    expect(out.map((i) => i.kind)).toContain("recompute");
+  });
+
+  /**
+   * A neighbour who could make the host forfeit a bond by *asserting* a
+   * violation would be a neighbour worth bribing. The host re-derives the
+   * verdict from the readings rather than trusting the message.
+   */
+  it("refuses a violation the readings do not support", async () => {
+    const rows = funded();
+    rows.push(
+      row({
+        v: 1,
+        type: "VIOLATION",
+        dealId: DEAL,
+        from: n("402"),
+        ts,
+        body: { rule: "past-end", evidence: ["0xmade-up"], penalty: 40_000_000 },
+      }),
+    );
+    const out = await react(ctxFor("302", { history: () => rows }), last(rows));
+    expect(out.map((i) => i.kind)).not.toContain("recompute");
+    expect(out.map((i) => (i.kind === "note" ? i.line : ""))).toContainEqual(expect.stringMatching(/do not support/));
+  });
+
+  it("every party writes its own reputation once the deal is settled", async () => {
+    const rows = [...funded(), ...loud(n("402"), 3)];
+    rows.push(
+      row({
+        v: 1,
+        type: "VIOLATION",
+        dealId: DEAL,
+        from: n("402"),
+        ts,
+        body: { rule: "past-end", evidence: [rows[rows.length - 1]!.id as string], penalty: 40_000_000 },
+      }),
+    );
+    rows.push(
+      row({
+        v: 1,
+        type: "SETTLED",
+        dealId: DEAL,
+        from: n("302"),
+        ts,
+        body: { payouts: [{ to: n("402"), amount: 60_000_000, chain: "hedera", token: "hUSDC", tx: "0.0.901" }], refund: 0 },
+      }),
+    );
+    const host = await react(ctxFor("302", { history: () => rows }), last(rows));
+    const neighbour = await react(ctxFor("402", { history: () => rows }), last(rows));
+    // The host broke it, so the host's own record says so; the neighbour kept
+    // its side of a deal it did not host.
+    expect(host.find((i) => i.kind === "rep")).toMatchObject({ kept: false });
+    expect(neighbour.find((i) => i.kind === "rep")).toMatchObject({ kept: true });
+    // A flat that was not part of the deal writes nothing.
+    expect(await react(ctxFor("502", { history: () => rows }), last(rows))).toHaveLength(0);
+  });
+
+  /**
+   * A host that shortened the window bought a short night and must be measured
+   * against the one it bought, not the one it first asked for.
+   */
+  it("judges the night against the agreed end, not the requested one", async () => {
+    const shortened = "2026-12-06T00:00:00.000Z";
+    const rows = [row(request)];
+    rows.push(row({ v: 1, type: "QUOTE", dealId: DEAL, from: n("402"), to: n("302"), ts, body: { price: 40_000_000, currency: "USDC", reason: "late" } }));
+    rows.push(row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n("302"), to: n("402"), ts, body: { price: 40_000_000, terms: { endBy: shortened } } }));
+    rows.push(
+      row({ v: 1, type: "ESCROWED", dealId: DEAL, from: n("302"), ts, body: { escrowAccount: "0.0.900", amount: 40_000_000, bond: 20_000_000, scheduleId: "0.0.901" } }),
+    );
+    // Loud from midnight — fine against the requested 01:00, a violation
+    // against the 00:00 the host actually agreed to.
+    const shortEnd = Date.parse(shortened);
+    for (let i = 0; i < 3; i += 1)
+      rows.push(
+        row({
+          v: 1,
+          type: "READING",
+          dealId: DEAL,
+          from: n("402"),
+          ts,
+          body: {
+            windowStart: new Date(shortEnd + i * 30_000).toISOString(),
+            windowEnd: new Date(shortEnd + (i + 1) * 30_000).toISOString(),
+            avgDb: 74,
+            maxDb: 76,
+            n: 30,
+            hash: `0x${"3".repeat(64)}`,
+          },
+        }),
+      );
+    const out = await react(ctxFor("402", { history: () => rows }), last(rows));
+    expect(publishes(out)[0]?.type).toBe("VIOLATION");
+  });
+});
