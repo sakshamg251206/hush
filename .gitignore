@@ -7,3 +7,7 @@ dist/
 *.sqlite-journal
 .next/
 .DS_Store
+
+# Owner context is private to the person who wrote it (§13); examples only.
+config/flats/*.json
+!config/flats/*.example.json

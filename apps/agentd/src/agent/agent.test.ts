@@ -186,53 +186,107 @@ describe("the host collecting quotes", () => {
 });
 
 describe("the host funding an agreed deal", () => {
-  const accept = (label: string, price: number): MessageRow =>
+  const hostAccept = (label: string, price: number): MessageRow =>
+    row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n("302"), to: n(label), ts, body: { price, terms: {} } });
+  const theirAccept = (label: string, price: number): MessageRow =>
     row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n(label), to: n("302"), ts, body: { price, terms: {} } });
-  const incoming = signed({
-    v: 1,
-    type: "ACCEPT",
-    dealId: DEAL,
-    from: n("201"),
-    to: n("302"),
-    ts,
-    body: { price: 0, terms: {} },
+  const counter = (label: string, price: number): MessageRow =>
+    row({ v: 1, type: "COUNTER", dealId: DEAL, from: n("302"), to: n(label), ts, body: { price } });
+  const own = signed({ v: 1, type: "ACCEPT", dealId: DEAL, from: n("302"), to: n("201"), ts, body: { price: 0, terms: {} } });
+
+  const escrowOf = (out: Intent[]): Extract<Intent, { kind: "escrow" }> | undefined =>
+    out.find((i): i is Extract<Intent, { kind: "escrow" }> => i.kind === "escrow");
+
+  it("escrows what the host itself offered, once every flat is agreed", async () => {
+    // 150 + 0 + 50 + 0 = 200, inside the 250 cap, so it funds without a human.
+    const history = (): MessageRow[] => [
+      row(request),
+      hostAccept("402", 150_000_000),
+      hostAccept("301", 0),
+      hostAccept("502", 50_000_000),
+      hostAccept("201", 0),
+    ];
+    const out = await react(ctxFor("302", { history }), own);
+    expect(escrowOf(out)?.prices).toEqual([
+      { flat: n("402"), price: 150_000_000 },
+      { flat: n("301"), price: 0 },
+      { flat: n("502"), price: 50_000_000 },
+      { flat: n("201"), price: 0 },
+    ]);
   });
 
-  it("escrows only once every covered flat has accepted", async () => {
-    const partial = (): MessageRow[] => [row(request), accept("402", 150_000_000)];
-    expect(await react(ctxFor("302", { history: partial }), incoming)).toEqual([]);
-
-    const all = (): MessageRow[] => [
+  it("pays the countered price, not the price the neighbour claims it accepted", async () => {
+    const history = (): MessageRow[] => [
       row(request),
-      accept("402", 150_000_000),
-      accept("301", 0),
-      accept("502", 120_000_000),
-      accept("201", 0),
+      counter("402", 150_000_000),
+      theirAccept("402", 150_000_000),
+      hostAccept("301", 0),
+      hostAccept("502", 0),
+      hostAccept("201", 0),
     ];
-    const out = await react(ctxFor("302", { history: all }), incoming);
-    const escrow = out.find((i) => i.kind === "escrow");
-    expect(escrow?.kind === "escrow" && escrow.prices.length).toBe(4);
+    const out = await react(ctxFor("302", { history }), own);
+    expect(escrowOf(out)?.prices.find((p) => p.flat === n("402"))?.price).toBe(150_000_000);
+  });
+
+  it("refuses to fund when a neighbour accepts a different number than it was offered", async () => {
+    const history = (): MessageRow[] => [
+      row(request),
+      counter("402", 150_000_000),
+      // 402 says yes — to 900, which nobody offered it.
+      theirAccept("402", 900_000_000),
+      hostAccept("301", 0),
+      hostAccept("502", 0),
+      hostAccept("201", 0),
+    ];
+    const out = await react(ctxFor("302", { history }), own);
+    expect(escrowOf(out)).toBeUndefined();
+  });
+
+  it("will not act as host for a deal it did not open", async () => {
+    // 201 opened this deal; 302 is merely addressed. It must not fund it.
+    const other = { ...request, from: n("201") };
+    const history = (): MessageRow[] => [row(other), hostAccept("402", 150_000_000)];
+    const out = await react(ctxFor("302", { history }), signed({ ...own, dealId: DEAL }));
+    expect(out).toEqual([]);
+  });
+
+  it("ignores an accept from an address that is not a flat in this building", async () => {
+    const outsider = row({
+      v: 1,
+      type: "ACCEPT",
+      dealId: DEAL,
+      from: "999.elsewhere.eth",
+      to: n("302"),
+      ts,
+      body: { price: 500_000_000, terms: {} },
+    });
+    const history = (): MessageRow[] => [row(request), outsider, hostAccept("402", 1), hostAccept("301", 0)];
+    const out = await react(ctxFor("302", { history }), own);
+    // 502 and 201 are still unagreed, so nothing is funded — and the outsider
+    // never counted toward completion in the first place.
+    expect(escrowOf(out)).toBeUndefined();
   });
 
   it("treats a flat that declined as not covered, rather than waiting for it", async () => {
     const history = (): MessageRow[] => [
       row(request),
-      accept("402", 150_000_000),
-      accept("301", 0),
-      accept("201", 0),
+      hostAccept("402", 150_000_000),
+      hostAccept("301", 0),
+      hostAccept("201", 0),
       row({ v: 1, type: "DECLINE", dealId: DEAL, from: n("502"), to: n("302"), ts, body: { reason: "no" } }),
     ];
-    const out = await react(ctxFor("302", { history }), incoming);
-    expect(out.some((i) => i.kind === "escrow")).toBe(true);
+    const out = await react(ctxFor("302", { history }), own);
+    expect(escrowOf(out)?.prices.map((p) => p.flat)).not.toContain(n("502"));
+    expect(escrowOf(out)).toBeDefined();
   });
 
   it("does not escrow a second time", async () => {
     const history = (): MessageRow[] => [
       row(request),
-      accept("402", 150_000_000),
-      accept("301", 0),
-      accept("502", 120_000_000),
-      accept("201", 0),
+      hostAccept("402", 1),
+      hostAccept("301", 0),
+      hostAccept("502", 0),
+      hostAccept("201", 0),
       row({
         v: 1,
         type: "ESCROWED",
@@ -242,6 +296,35 @@ describe("the host funding an agreed deal", () => {
         body: { escrowAccount: "0.0.1", amount: 1, bond: 1, scheduleId: "0.0.2" },
       }),
     ];
-    expect(await react(ctxFor("302", { history }), incoming)).toEqual([]);
+    expect(await react(ctxFor("302", { history }), own)).toEqual([]);
+  });
+
+  it("holds for a human when the agreed bill is over the owner's cap", async () => {
+    // 150 + 120 = 270: inside the 300 budget, past the 250 cap.
+    const history = (): MessageRow[] => [
+      row(request),
+      hostAccept("402", 150_000_000),
+      hostAccept("301", 0),
+      hostAccept("502", 120_000_000),
+      hostAccept("201", 0),
+    ];
+    const out = await react(ctxFor("302", { history }), own);
+    const held = out.find((i) => i.kind === "needs-human");
+    expect(held).toBeDefined();
+    // Approval funds exactly this bill, not one recomputed later.
+    expect(held?.kind === "needs-human" && held.resume[0]?.kind).toBe("escrow");
+    expect(out.some((i) => i.kind === "escrow")).toBe(false);
+  });
+
+  it("refuses outright when the agreed bill is over the owner's budget", async () => {
+    const history = (): MessageRow[] => [
+      row(request),
+      hostAccept("402", 200_000_000),
+      hostAccept("301", 0),
+      hostAccept("502", 200_000_000),
+      hostAccept("201", 0),
+    ];
+    const out = await react(ctxFor("302", { history }), own);
+    expect(out.some((i) => i.kind === "escrow" || i.kind === "needs-human")).toBe(false);
   });
 });

@@ -67,18 +67,47 @@ const roundsWith = (rows: readonly MessageRow[], neighbour: string): number =>
  */
 export async function react(ctx: AgentCtx, msg: Message): Promise<Intent[]> {
   const me = ctx.config.name;
-  // Own messages come back off the topic; reacting to them is how loops start.
-  if (msg.from === me) return [];
   const rows = ctx.history(msg.dealId);
+  /**
+   * Being addressed is not the same as being in charge. A deal belongs to
+   * whoever opened it, so an agent only wears the host's hat on a deal whose
+   * REQUEST it signed itself — otherwise anyone could post a QUOTE naming me and
+   * have my agent start spending my money on a party I never asked for.
+   */
+  const iAmHost = ofType(rows, "REQUEST")[0]?.sender === me;
+
+  if (msg.from === me) {
+    // Own messages come back off the topic; re-deciding on them is how loops
+    // start. The one exception is the host's own ACCEPT, which is the moment it
+    // committed — and therefore the moment to check whether the deal is whole.
+    if (msg.type === "ACCEPT" && iAmHost) return hostMaybeEscrow(ctx, msg.dealId, rows);
+    return [];
+  }
 
   if (msg.type === "REQUEST") return neighbourQuote(ctx, msg, rows);
   if (msg.type === "COUNTER" && msg.to === me) return neighbourCounter(ctx, msg, rows);
-  if (msg.type === "QUOTE" && msg.to === me) return hostOnQuote(ctx, msg, rows);
-  if (msg.type === "ACCEPT" && msg.to === me) return hostOnAccept(ctx, msg, rows);
+  if (msg.type === "QUOTE" && msg.to === me && iAmHost) return hostOnQuote(ctx, msg, rows);
+  if (msg.type === "ACCEPT" && msg.to === me && iAmHost) return hostMaybeEscrow(ctx, msg.dealId, rows);
   if (msg.type === "DECLINE" && msg.to === me)
     return [{ kind: "note", line: `${msg.from} declined: ${(msg.body as { reason: string }).reason}` }];
   return [];
 }
+
+/**
+ * Quotes this host may act on: addressed to it, from a flat ENS says is in this
+ * building, and one per flat. Without the first two a stranger's message counts
+ * toward "everyone has answered"; without the third a neighbour can quote twice
+ * and be paid twice.
+ */
+const fromNeighbours = (rows: readonly MessageRow[], type: string, me: string, neighbours: readonly string[]): MessageRow[] => {
+  const seen = new Set<string>();
+  return ofType(rows, type).filter((r) => {
+    const s = String(r.sender);
+    if (r.recipient !== me || !neighbours.includes(s) || seen.has(s)) return false;
+    seen.add(s);
+    return true;
+  });
+};
 
 /** A neighbour prices a request against its owner's own night. */
 async function neighbourQuote(
@@ -166,8 +195,8 @@ function neighbourCounter(
 async function hostOnQuote(ctx: AgentCtx, msg: Message, rows: readonly MessageRow[]): Promise<Intent[]> {
   const me = ctx.config.name;
   const neighbours = ctx.flats.filter((f) => f !== me);
-  const quotes = ofType(rows, "QUOTE");
-  const declined = new Set(ofType(rows, "DECLINE").map((r) => r.sender));
+  const quotes = fromNeighbours(rows, "QUOTE", me, neighbours);
+  const declined = new Set(fromNeighbours(rows, "DECLINE", me, neighbours).map((r) => r.sender));
   const answered = new Set([...quotes.map((r) => r.sender), ...declined]);
   if (!neighbours.every((n) => answered.has(n))) return [];
   // Already past the quoting stage — a late quote does not reopen it.
@@ -221,16 +250,57 @@ async function hostOnQuote(ctx: AgentCtx, msg: Message, rows: readonly MessageRo
   return accepts;
 }
 
-/** Every affected flat has accepted, so the host funds it. */
-function hostOnAccept(ctx: AgentCtx, msg: Message, rows: readonly MessageRow[]): Intent[] {
+/**
+ * Fund the night, but only on terms this host itself set.
+ *
+ * The price escrowed for a flat is read from the host's **own** outbound message
+ * to that flat — never from the neighbour's reply. A neighbour writes the `price`
+ * field in its own ACCEPT, so trusting it would let any flat name its own fee
+ * after the fact and have the host's agent pay it.
+ *
+ * Two ways a price becomes agreed, and both end at a number the host chose:
+ *  - the host ACCEPTed the quote, so the host's ACCEPT carries the price; or
+ *  - the host COUNTERed and the neighbour ACCEPTed, so the host's COUNTER
+ *    carries it, and the neighbour's reply must agree or it is not a deal.
+ */
+function hostMaybeEscrow(ctx: AgentCtx, dealId: string, rows: readonly MessageRow[]): Intent[] {
   const me = ctx.config.name;
   const neighbours = ctx.flats.filter((f) => f !== me);
-  const accepted = ofType(rows, "ACCEPT").filter((r) => r.sender !== me);
-  const declined = new Set(ofType(rows, "DECLINE").map((r) => r.sender));
-  const covered = neighbours.filter((n) => !declined.has(n));
-  if (!covered.every((n) => accepted.some((a) => a.sender === n))) return [];
   if (ofType(rows, "ESCROWED").length > 0) return [];
 
-  const prices = accepted.map((r) => ({ flat: String(r.sender), price: body<{ price: number }>(r).price }));
-  return [{ kind: "escrow", dealId: msg.dealId, prices, why: `${covered.length} flats accepted` }];
+  const declined = new Set(fromNeighbours(rows, "DECLINE", me, neighbours).map((r) => String(r.sender)));
+  const covered = neighbours.filter((n) => !declined.has(n));
+  if (!covered.length) return [{ kind: "note", line: `nobody accepted ${dealId}` }];
+
+  const mine = (type: string, to: string): MessageRow | undefined =>
+    ofType(rows, type).filter((r) => r.sender === me && r.recipient === to).at(-1);
+  const theirAccept = new Map(fromNeighbours(rows, "ACCEPT", me, neighbours).map((r) => [String(r.sender), r]));
+
+  const prices: { flat: string; price: number }[] = [];
+  for (const flat of covered) {
+    const accepted = mine("ACCEPT", flat);
+    if (accepted) {
+      prices.push({ flat, price: body<{ price: number }>(accepted).price });
+      continue;
+    }
+    const countered = mine("COUNTER", flat);
+    const reply = theirAccept.get(flat);
+    if (!countered || !reply) return []; // still negotiating with somebody
+    const offered = body<{ price?: number }>(countered).price ?? 0;
+    if (body<{ price: number }>(reply).price !== offered)
+      return [{ kind: "note", line: `${flat} accepted a different price than ${me} offered; not funding` }];
+    prices.push({ flat, price: offered });
+  }
+
+  // The budget is checked again here, against the prices actually about to be
+  // paid. The earlier check was on quotes; this one is on the bill.
+  const budget = guardrails.hostCommitment({
+    prices: prices.map((p) => p.price),
+    budget: ctx.config.budget,
+    cap: ctx.config.cap,
+  });
+  const escrow: Intent = { kind: "escrow", dealId, prices, why: `${budget.rule}: ${budget.detail}` };
+  if (budget.decision === "deny") return [{ kind: "note", line: `host will not fund ${dealId}: ${budget.detail}` }];
+  if (budget.decision === "needs-human") return [{ kind: "needs-human", dealId, detail: budget.detail, resume: [escrow] }];
+  return [escrow];
 }
