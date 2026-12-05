@@ -12,11 +12,12 @@
     "check-env": "tsx scripts/check-env.ts",
     "setup:hedera": "tsx scripts/setup-hedera.ts",
     "setup:ens": "tsx scripts/setup-ens.ts",
+    "claim": "tsx scripts/claim-flat.ts",
     "setup:uniswap": "tsx scripts/setup-uniswap.ts",
     "smoke:bus": "tsx scripts/bus-smoke.ts",
     "smoke:brain": "tsx scripts/brain-smoke.ts",
     "demo": "tsx scripts/demo-run.ts",
-    "web": "tsx apps/web/server.ts",
+    "web": "tsx scripts/agentd.ts",
     "agentd": "tsx scripts/agentd.ts",
     "ask": "tsx scripts/ask.ts",
     "balances": "tsx scripts/balances.ts"

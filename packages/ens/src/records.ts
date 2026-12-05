@@ -75,6 +75,18 @@ export const FlatProfile = z
     payout: Payout,
     endpoint: z.string().min(1),
     rep: Rep,
+    /**
+     * The wallet that owns this flat — a person, not an agent.
+     *
+     * `agent` is the key that *speaks* for the flat and lives on the host
+     * machine; this is the key that may *instruct* it. The daemon will only
+     * organise a night on behalf of a flat for the wallet named here, proven by
+     * a signature, so a stranger who can reach the port cannot spend a
+     * neighbour's budget. Optional because flats registered before this record
+     * existed still have to parse; a flat without one simply cannot be hosted
+     * from, which is a refusal rather than a silent fallback.
+     */
+    owner: EvmAddress.optional(),
   })
   .strict()
   .refine((f) => f.ceiling >= f.floor, "hush.ceiling must be >= hush.floor");
@@ -133,7 +145,14 @@ export const FLAT_KEYS = {
   payout: "hush.payout",
   endpoint: "hush.endpoint",
   rep: "hush.rep",
+  owner: "hush.owner",
 } as const satisfies Record<keyof Omit<FlatProfile, "name">, string>;
+
+/**
+ * Records a flat may legitimately not publish. Everything else missing is a
+ * misconfiguration worth stopping for.
+ */
+const OPTIONAL_FIELDS = new Set<keyof typeof FLAT_KEYS>(["owner"]);
 
 const JSON_FIELDS = new Set(["quiet", "dnd", "payout", "rep"]);
 const NUMBER_FIELDS = new Set(["floor", "ceiling"]);
@@ -157,13 +176,14 @@ export const MINOR = 10 ** HUSDC_DECIMALS;
  */
 export function parseFlat(name: string, raw: Partial<Record<keyof typeof FLAT_KEYS, string>>): FlatProfile {
   const missing = Object.entries(FLAT_KEYS)
-    .filter(([field]) => !raw[field as keyof typeof FLAT_KEYS])
+    .filter(([field]) => !raw[field as keyof typeof FLAT_KEYS] && !OPTIONAL_FIELDS.has(field as keyof typeof FLAT_KEYS))
     .map(([, key]) => key);
   if (missing.length) throw new Error(`${name}: missing ENS text record(s) ${missing.join(", ")}`);
 
   const decoded: Record<string, unknown> = { name };
   for (const field of Object.keys(FLAT_KEYS) as (keyof typeof FLAT_KEYS)[]) {
-    const value = raw[field] as string;
+    const value = raw[field] as string | undefined;
+    if (value === undefined) continue; // optional, and absent
     if (JSON_FIELDS.has(field)) {
       try {
         decoded[field] = JSON.parse(value);

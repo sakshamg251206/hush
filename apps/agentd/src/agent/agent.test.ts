@@ -348,3 +348,67 @@ describe("the host funding an agreed deal", () => {
     expect(out.some((i) => i.kind === "escrow" || i.kind === "needs-human")).toBe(false);
   });
 });
+
+/**
+ * What a person types into the form has to bind, or the form is decoration.
+ *
+ * §4.2 already puts `budget` in the REQUEST body, so the limit the host agent
+ * enforces is the lower of the owner's standing budget and the budget published
+ * for this night. It is read back off the host's own REQUEST rather than held in
+ * memory, which is what makes it survive a restart and what lets a neighbour
+ * replaying the topic compute the same number.
+ */
+describe("the budget asked for binds the host", () => {
+  /** The host, with every neighbour's quote already in. */
+  const quoted = (budget?: number) => {
+    const req = { ...request, body: { ...request.body, ...(budget === undefined ? {} : { budget }) } };
+    const rows = [row(req)];
+    for (const label of ["402", "301", "502", "201"])
+      rows.push(
+        row({
+          v: 1,
+          type: "QUOTE",
+          dealId: DEAL,
+          from: n(label),
+          to: n("302"),
+          ts,
+          body: { price: 40_000_000, currency: "USDC", reason: "late" },
+        }),
+      );
+    return { rows, last: signed(rows[rows.length - 1] ? JSON.parse(rows[rows.length - 1]!.raw) : req) };
+  };
+
+  it("commits when the quotes fit inside the night's budget", async () => {
+    const { rows, last } = quoted(200_000_000);
+    const out = await react(ctxFor("302", { history: () => rows }), last);
+    // Four quotes at 40 each is 160, inside both the 200 asked for and the cap.
+    expect(publishes(out).filter((m) => m.type === "ACCEPT")).toHaveLength(4);
+  });
+
+  /** Everything this host has committed to pay, across accepts and counters. */
+  const committed = (out: Intent[]): number =>
+    publishes(out)
+      .filter((m) => m.type === "ACCEPT" || m.type === "COUNTER")
+      .reduce((sum, m) => sum + ((m.body as { price?: number }).price ?? 0), 0);
+
+  it("negotiates down rather than silently overspending", async () => {
+    const { rows, last } = quoted(100_000_000);
+    const out = await react(ctxFor("302", { history: () => rows }), last);
+    // 160 was quoted and only 100 was asked for, so it must not commit 160 —
+    // either it counters its way under the limit or it commits nothing at all.
+    expect(committed(out)).toBeLessThanOrEqual(100_000_000);
+  });
+
+  it("still obeys the owner's standing budget when the night asks for more", async () => {
+    const { rows, last } = quoted(900_000_000);
+    const tight = { ...ctxFor("302").config, budget: 100_000_000, cap: 100_000_000 };
+    const out = await react(ctxFor("302", { history: () => rows, config: tight }), last);
+    expect(committed(out)).toBeLessThanOrEqual(100_000_000);
+  });
+
+  it("falls back to the owner's budget when the request names none", async () => {
+    const { rows, last } = quoted();
+    const out = await react(ctxFor("302", { history: () => rows }), last);
+    expect(publishes(out).filter((m) => m.type === "ACCEPT")).toHaveLength(4);
+  });
+});

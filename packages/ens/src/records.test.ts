@@ -23,7 +23,9 @@ const good = {
   payout: '{"chain":"sepolia","token":"ETH"}',
   endpoint: "hcs://0.0.789/402",
   rep: '{"deals":7,"kept":7,"violations":0}',
-} satisfies Record<keyof typeof FLAT_KEYS, string>;
+  // No `hush.owner`: an unclaimed flat still has to parse, so the happy-path
+  // fixture is the one without it.
+} satisfies Partial<Record<keyof typeof FLAT_KEYS, string>>;
 
 const flat = (patch: Partial<typeof good> = {}) => parseFlat("402.hush-skyline.eth", { ...good, ...patch });
 

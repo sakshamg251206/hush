@@ -25,6 +25,7 @@ import type { AgentConfig } from "../apps/agentd/src/agent/index.js";
 import { createSettlement, type Award } from "../apps/agentd/src/settle/index.js";
 import { privateKey } from "@hush/hedera";
 import { need, needHexKey } from "./env.js";
+import { startWeb } from "../apps/web/server.js";
 
 const building = need("HUSH_BUILDING_NAME");
 const configs = loadFlatConfigs(new URL("../config/flats", import.meta.url).pathname);
@@ -191,9 +192,53 @@ const stop = await daemon.start((config) => ({
 }));
 
 /**
- * Approvals arrive on stdin for now: one line, `approve <dealId>` or
- * `decline <dealId>`. A phone notification is the real answer and this is the
- * same decision made from a terminal — what matters is that the agent stopped.
+ * The page, in this process.
+ *
+ * Not a second service: the browser needs the same cache the agents decide
+ * from, and the only code that may move money is here. Running them apart is
+ * what left HUSH with a dashboard that could replay a night and a script that
+ * could hold one, and no way to get from one to the other.
+ */
+const web = startWeb({
+  store,
+  bus,
+  building,
+  topicId: need("HUSH_HCS_TOPIC_ID"),
+  control: {
+    request: (args) => daemon.request(args),
+    pending: () => daemon.pending().map(({ dealId, flat, detail, at }) => ({ dealId, flat, detail, at })),
+    approve: (dealId, flat) => daemon.approve(dealId, flat),
+    decline: (dealId, flat) => daemon.decline(dealId, flat),
+    /**
+     * The building, as ENS describes it — including the flats this process runs
+     * no agent for. A neighbour is a neighbour whether or not their agent
+     * happens to live on this machine, and the page should say which is which
+     * rather than quietly listing only ours.
+     */
+    flats: async () =>
+      Promise.all(
+        known.map(async (name) => {
+          const profile = await directory.profileOf(name);
+          const label = name.split(".")[0] ?? name;
+          const persona = configs.find((c) => c.flat === label);
+          return {
+            name,
+            label,
+            owner: profile.owner,
+            hosted: agents.some((a) => a.config.name === name),
+            profile,
+            ...(persona ? { summary: persona.owner.context } : {}),
+          };
+        }),
+      ),
+  },
+});
+
+/**
+ * Approvals also arrive on stdin: one line, `approve <dealId>` or
+ * `decline <dealId>`. The owner's own wallet in the browser is the real answer
+ * (it is the only one that proves who is asking); this stays because a terminal
+ * is what you have when the browser is the thing that is broken.
  */
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
@@ -214,6 +259,7 @@ process.stdin.on("data", (chunk) => {
 
 const shutdown = (): void => {
   stop();
+  web.close();
   for (const s of settlements.values()) s.close();
   bus.close();
   store.close();
@@ -223,4 +269,4 @@ const shutdown = (): void => {
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
-console.log(`\nwatching ${building} — ctrl-c to stop`);
+console.log(`\nwatching ${building} — open ${web.url} — ctrl-c to stop`);

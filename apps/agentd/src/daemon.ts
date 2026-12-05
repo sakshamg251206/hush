@@ -1,11 +1,12 @@
 import type { Hex } from "viem";
-import type { Message, Unsigned } from "@hush/protocol";
+import { bodies, type Message, type Unsigned } from "@hush/protocol";
 import { ensClient, listFlats, readBuilding, resolveFlat, type BuildingProfile, type FlatProfile } from "@hush/ens";
 import type { PublicClient } from "viem";
 import { react, type AgentConfig, type AgentCtx, type Intent } from "./agent/index.js";
 import type { Brain } from "./brain/index.js";
 import type { Bus } from "./bus/index.js";
 import type { Store } from "./store/index.js";
+import * as guardrails from "./guardrails/index.js";
 
 /**
  * A deal waiting on a person. §6 says an agent that would commit more than its
@@ -127,6 +128,69 @@ export function createDaemon(deps: DaemonDeps) {
     /** Exposed for tests: the only path by which an intent becomes an action. */
     perform,
     pending: (): Pending[] => [...pending.values()],
+
+    /**
+     * A person asks for a night. This is the front door — the only way a deal
+     * begins that does not come off the topic.
+     *
+     * It publishes a REQUEST signed by that flat's own agent key and then does
+     * nothing else: the daemon's own subscription delivers the message back to
+     * every agent in the building, including this one, and the negotiation that
+     * follows is the same code path a request from a stranger's machine would
+     * take. There is no "start a demo" branch; there is only a flat asking.
+     */
+    request(args: {
+      flat: string;
+      start: string;
+      end: string;
+      maxDb: number;
+      kind: "party" | "renovation" | "music";
+      budget?: number;
+    }): Promise<{ dealId: string }> {
+      return serialise(async () => {
+        const agent = deps.agents.find((a) => a.config.name === args.flat);
+        if (!agent) throw new Error(`this machine runs no agent for ${args.flat}`);
+
+        // The protocol's own schema, not a second copy of the rules: it is what
+        // every other agent will validate this against when it arrives.
+        const parsed = bodies.REQUEST.safeParse({
+          start: args.start,
+          end: args.end,
+          maxDb: args.maxDb,
+          kind: args.kind,
+          ...(args.budget === undefined ? {} : { budget: args.budget }),
+        });
+        if (!parsed.success)
+          throw new Error(parsed.error.issues.map((i) => `${i.path.join(".") || "request"}: ${i.message}`).join("; "));
+        if (Date.parse(args.end) <= now())
+          throw new Error("that night is already over — ask for a window that has not ended yet");
+
+        /**
+         * §6's rate limit, enforced where a REQUEST is actually born. It was
+         * written and tested long before anything could create one, so until
+         * now it guarded nothing. The history comes from the topic, so a
+         * restart does not hand anybody a fresh hour.
+         */
+        const rate = guardrails.requestRate({
+          recent: deps.store
+            .messages()
+            .filter((m) => m.type === "REQUEST" && m.sender === args.flat && m.drop_reason === null)
+            .map((m) => Date.parse(m.msg_ts ?? "")),
+          now: now(),
+        });
+        if (rate.decision !== "allow") throw new Error(`${rate.rule}: ${rate.detail}`);
+
+        const dealId = `hush-${now()}`;
+        await perform(agent, [
+          {
+            kind: "publish",
+            msg: { v: 1, type: "REQUEST", dealId, from: args.flat, ts: new Date(now()).toISOString(), body: parsed.data },
+            why: "a person asked",
+          },
+        ]);
+        return { dealId };
+      });
+    },
 
     /** A person said yes. Publish exactly what the guardrail held back. */
     approve(dealId: string, flat: string): Promise<boolean> {

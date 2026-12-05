@@ -160,3 +160,75 @@ describe("the daemon funding a deal", () => {
     store.close();
   });
 });
+
+/**
+ * The front door. Everything here is about what a browser may talk the daemon
+ * into: `request()` is the only way a deal begins that does not come off the
+ * topic, so it is the one place where a person's typing becomes a signed
+ * message, and the rate limit that was written long before anything could reach
+ * it finally has something to limit.
+ */
+describe("a person asks for a night", () => {
+  const night = (hoursFromNow: number) => ({
+    start: new Date(Date.now() + hoursFromNow * 3_600_000).toISOString(),
+    end: new Date(Date.now() + (hoursFromNow + 3) * 3_600_000).toISOString(),
+    maxDb: 75,
+    kind: "party" as const,
+  });
+
+  it("publishes a REQUEST signed by that flat's own agent", async () => {
+    const { daemon, publish } = harness();
+    const { dealId } = await daemon.request({ flat: `302.${B}`, ...night(2) });
+    expect(dealId).toMatch(/^hush-\d+$/);
+    expect(publish).toHaveBeenCalledTimes(1);
+    const [msg, key] = publish.mock.calls[0] as unknown as [{ type: string; from: string; body: unknown }, string];
+    expect(msg.type).toBe("REQUEST");
+    expect(msg.from).toBe(`302.${B}`);
+    expect(key).toBe(`0x${"1".repeat(64)}`);
+  });
+
+  it("refuses to act for a flat this machine runs no agent for", async () => {
+    const { daemon, publish } = harness();
+    await expect(daemon.request({ flat: `402.${B}`, ...night(2) })).rejects.toThrow(/runs no agent/);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("validates against the protocol's own schema, not a second copy of it", async () => {
+    const { daemon, publish } = harness();
+    const n = night(2);
+    await expect(daemon.request({ ...n, flat: `302.${B}`, end: n.start })).rejects.toThrow();
+    await expect(daemon.request({ ...n, flat: `302.${B}`, maxDb: 500 })).rejects.toThrow();
+    await expect(daemon.request({ ...n, flat: `302.${B}`, start: "saturday night" })).rejects.toThrow();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("will not ask for a night that is already over", async () => {
+    const { daemon, publish } = harness();
+    await expect(daemon.request({ flat: `302.${B}`, ...night(-9) })).rejects.toThrow(/already over/);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  /**
+   * §6's 1-per-hour limit. The history comes off the topic rather than from
+   * process memory, so a restart does not hand anybody a fresh hour — which is
+   * why this asserts against a stored message and not against a counter.
+   */
+  it("holds a host to one request an hour, from the log", async () => {
+    const { daemon, store, publish } = harness();
+    const first = await daemon.request({ flat: `302.${B}`, ...night(2) });
+    // What the agent published comes back off the topic; that is the only
+    // record the limit consults.
+    const raw = JSON.stringify({
+      v: 1,
+      type: "REQUEST",
+      dealId: first.dealId,
+      from: `302.${B}`,
+      ts: new Date().toISOString(),
+      body: night(2),
+      sig: `0x${"ab".repeat(65)}`,
+    });
+    store.accept(1, new Date().toISOString(), raw, JSON.parse(raw) as never);
+    await expect(daemon.request({ flat: `302.${B}`, ...night(8) })).rejects.toThrow(/rate\.request/);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+});

@@ -264,6 +264,12 @@ for (const flat of FLATS) {
       "hush.payout": JSON.stringify(flat.payout),
       "hush.endpoint": `hcs://${need("HUSH_HCS_TOPIC_ID")}/${flat.label}`,
       "hush.rep": JSON.stringify({ deals: 0, kept: 0, violations: 0 }),
+      /**
+       * The wallet that may instruct this flat's agent — not the agent's own
+       * key. A fresh building hands every flat to whoever ran the setup; a real
+       * resident would be given theirs with `pnpm claim <label> <wallet>`.
+       */
+      "hush.owner": privateKeyToAccount(needHexKey("SEPOLIA_OWNER_PK")).address,
       description: flat.desc,
     }, needHexKey("SEPOLIA_OWNER_PK")),
   );

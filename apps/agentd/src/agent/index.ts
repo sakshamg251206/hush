@@ -60,6 +60,23 @@ const roundsWith = (rows: readonly MessageRow[], neighbour: string): number =>
   1 + ofType(rows, "COUNTER").filter((r) => r.recipient === neighbour).length;
 
 /**
+ * What this host may spend on *this* night.
+ *
+ * `config.budget` is the owner's standing limit, set once in their private
+ * config. A person organising one party also says what that party is worth to
+ * them, and §4.2 already puts that number in the REQUEST body — so the binding
+ * limit is the lower of the two. Reading it back off the host's own REQUEST
+ * rather than holding it in memory means a restarted daemon, or any neighbour
+ * replaying the topic, computes the same limit: the budget is part of the public
+ * record of what was asked for, not process state that a crash can lose.
+ */
+function effectiveBudget(ctx: AgentCtx, rows: readonly MessageRow[]): number {
+  const req = ofType(rows, "REQUEST")[0];
+  const asked = req ? body<{ budget?: number }>(req).budget : undefined;
+  return asked === undefined ? ctx.config.budget : Math.min(ctx.config.budget, asked);
+}
+
+/**
  * Decide what this flat's agent does about one message. Returns an empty list
  * when the message is none of its business, which is the common case: every
  * agent sees every message on a public topic, and most of them are other
@@ -216,16 +233,24 @@ async function hostOnQuote(ctx: AgentCtx, msg: Message, rows: readonly MessageRo
     }),
   );
 
+  /**
+   * The planner is told the limit that will actually be enforced, not the
+   * owner's standing one. Handing it the larger number produced an agent that
+   * cheerfully planned to accept every quote and was then refused by its own
+   * guardrail — a deal that dies in a note instead of a counter-offer, for no
+   * reason the neighbours can see.
+   */
+  const limit = effectiveBudget(ctx, rows);
   const out = await planHost(ctx.brain, {
     request,
     quotes: priced,
-    budget: ctx.config.budget,
+    budget: limit,
     owner: ctx.config.owner,
   });
   const base = { v: 1 as const, dealId: msg.dealId, from: me, ts: new Date(ctx.now?.() ?? Date.now()).toISOString() };
   const budget = guardrails.hostCommitment({
     prices: priced.map((q) => q.price),
-    budget: ctx.config.budget,
+    budget: limit,
     cap: ctx.config.cap,
   });
 
@@ -243,7 +268,7 @@ async function hostOnQuote(ctx: AgentCtx, msg: Message, rows: readonly MessageRo
      */
     const countered = new Map(out.decision.counters.map((c) => [c.flat, c.price]));
     const bill = priced.map((q) => countered.get(q.flat) ?? q.price);
-    const after = guardrails.hostCommitment({ prices: bill, budget: ctx.config.budget, cap: ctx.config.cap });
+    const after = guardrails.hostCommitment({ prices: bill, budget: limit, cap: ctx.config.cap });
     if (after.decision === "deny")
       return [{ kind: "note", line: `even after countering, ${msg.dealId} is over budget: ${after.detail}` }];
 
@@ -327,7 +352,7 @@ function hostMaybeEscrow(ctx: AgentCtx, dealId: string, rows: readonly MessageRo
   // paid. The earlier check was on quotes; this one is on the bill.
   const budget = guardrails.hostCommitment({
     prices: prices.map((p) => p.price),
-    budget: ctx.config.budget,
+    budget: effectiveBudget(ctx, rows),
     cap: ctx.config.cap,
   });
   const escrow: Intent = { kind: "escrow", dealId, prices, why: `${budget.rule}: ${budget.detail}` };
