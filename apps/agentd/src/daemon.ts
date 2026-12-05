@@ -87,6 +87,37 @@ export function createDaemon(deps: DaemonDeps) {
   };
 
   const perform = async (agent: { config: AgentConfig; key: Hex }, intents: Intent[]): Promise<void> => {
+    /**
+     * An agent answers a deal once.
+     *
+     * `hostOnQuote` already refuses to plan twice — it returns nothing once an
+     * ACCEPT or COUNTER is on the log — but it reads that log from a cache the
+     * mirror node has not caught up with. Two QUOTEs arriving in one batch
+     * therefore produced two plans, and because the model is not deterministic
+     * they disagreed: on deal hush-1796506038056 the host accepted 402 at 150
+     * (seq 3645) and then countered it at 148 (seq 3647), below the floor 402
+     * publishes. 402 declined the second offer — *after* the host had escrowed
+     * money against the first. A funded deal that one of its flats has refused
+     * is the worst outcome in the system, and it cost nothing to prevent.
+     *
+     * So the reply round is claimed here, in the serialised section, before
+     * anything is signed — the same thing `askedAt` does for the rate limit and
+     * `published` does for an accusation. A neighbour's own ACCEPT is covered
+     * by the same key, and it has exactly one of those per deal too.
+     */
+    const reply = intents.find(
+      (i): i is Extract<Intent, { kind: "publish" }> =>
+        i.kind === "publish" && (i.msg.type === "ACCEPT" || i.msg.type === "COUNTER"),
+    );
+    if (reply) {
+      const round = `reply:${reply.msg.dealId}:${agent.config.name}`;
+      if (published.has(round)) {
+        log(`${agent.config.name}: already answered ${reply.msg.dealId} — not answering it a second time`);
+        return;
+      }
+      published.add(round);
+    }
+
     for (const intent of intents) {
       if (intent.kind === "note") {
         log(`${agent.config.name}: ${intent.line}`);

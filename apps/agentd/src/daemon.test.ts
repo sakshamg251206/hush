@@ -312,3 +312,53 @@ describe("an accusation is made once", () => {
     expect(publish).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("an agent answers a deal once", () => {
+  /**
+   * Deal hush-1796506038056 on the live topic: two QUOTEs arrived in one
+   * mirror-node batch, the host planned twice from a cache that could not yet
+   * show its own first answer, and the two plans disagreed — ACCEPT 402 at 150
+   * (seq 3645), then COUNTER 402 at 148 (seq 3647), under the floor 402
+   * publishes. 402 declined the second, after the host had already escrowed
+   * against the first.
+   */
+  const agent = () => ({ config: config("502"), key: `0x${"1".repeat(64)}` as const });
+  const say = (type: string, to: string, price: number): Intent => ({
+    kind: "publish",
+    why: "plan",
+    msg: { v: 1, type, dealId: "d1", from: `502.${B}`, to, ts: new Date().toISOString(), body: { price, terms: {} } } as never,
+  });
+
+  it("a second plan for the same deal is not published", async () => {
+    const { publish, daemon } = harness();
+    const a = agent();
+    await daemon.perform(a, [say("ACCEPT", `301.${B}`, 0), say("ACCEPT", `402.${B}`, 150)]);
+    await daemon.perform(a, [say("ACCEPT", `301.${B}`, 0), say("COUNTER", `402.${B}`, 148)]);
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("another flat's answer to the same deal is its own", async () => {
+    const { publish, daemon } = harness();
+    await daemon.perform(agent(), [say("ACCEPT", `402.${B}`, 150)]);
+    await daemon.perform({ config: config("302"), key: `0x${"2".repeat(64)}` as const }, [say("ACCEPT", `402.${B}`, 150)]);
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("and a different deal is a different round", async () => {
+    const { publish, daemon } = harness();
+    const a = agent();
+    await daemon.perform(a, [say("ACCEPT", `402.${B}`, 150)]);
+    const other: Intent = { kind: "publish", why: "plan", msg: { v: 1, type: "ACCEPT", dealId: "d2", from: `502.${B}`, to: `402.${B}`, ts: new Date().toISOString(), body: { price: 1, terms: {} } } as never };
+    await daemon.perform(a, [other]);
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("a round of quotes is not a reply round", async () => {
+    const { publish, daemon } = harness();
+    const a = agent();
+    const quote: Intent = { kind: "publish", why: "priced", msg: { v: 1, type: "QUOTE", dealId: "d1", from: `502.${B}`, to: `302.${B}`, ts: new Date().toISOString(), body: { price: 1, currency: "USDC", reason: "r" } } as never };
+    await daemon.perform(a, [quote]);
+    await daemon.perform(a, [quote]);
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+});
