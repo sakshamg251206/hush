@@ -16,7 +16,8 @@ const config = (label: string): AgentConfig => {
 
 const harness = () => {
   const store = openStore(":memory:");
-  const escrow = vi.fn(async () => {});
+  type EscrowArgs = { dealId: string; host: string; prices: { flat: string; price: number }[] };
+  const escrow = vi.fn(async (_args: EscrowArgs): Promise<void> => {});
   const publish = vi.fn(async () => ({ id: "0x1", transactionId: "t", sequenceNumber: 1, hashscan: "h" }));
   const daemon = createDaemon({
     bus: { publish, poll: vi.fn(), subscribe: vi.fn(), rebuild: vi.fn() } as never,
@@ -113,7 +114,8 @@ describe("the daemon funding a deal", () => {
 
   it("lets a deal be retried when funding failed before anything was spent", async () => {
     const h = harness();
-    h.escrow.mockImplementationOnce(async ({ dealId }: { dealId: string }) => {
+    h.escrow.mockImplementationOnce(async ({ dealId }) => {
+      // The real callback releases only for failures before any chain call.
       h.store.releaseEscrow(dealId);
       throw new Error("ENS unreachable");
     });
@@ -125,12 +127,13 @@ describe("the daemon funding a deal", () => {
 
   it("does not retry when the money already left", async () => {
     const h = harness();
-    h.escrow.mockImplementationOnce(async ({ dealId }: { dealId: string }) => {
-      // Transfer succeeded, announcing it did not. The claim must stand.
+    h.escrow.mockImplementationOnce(async ({ dealId }) => {
+      // A transfer that errored after submission may still have landed, so the
+      // real callback does not release. The account id was recorded first.
       h.store.noteEscrow(dealId, "0.0.99");
-      throw new Error("publish failed");
+      throw new Error("transfer timed out");
     });
-    await expect(feed(h, [intent("d1")])).rejects.toThrow("publish failed");
+    await expect(feed(h, [intent("d1")])).rejects.toThrow("transfer timed out");
     await feed(h, [intent("d1")]);
     expect(h.escrow).toHaveBeenCalledTimes(1);
     h.store.close();
@@ -138,7 +141,7 @@ describe("the daemon funding a deal", () => {
 
   it("refuses to move money at all when no escrow is configured", async () => {
     const store = openStore(":memory:");
-    const escrow = vi.fn(async () => {});
+    const escrow = vi.fn();
     const daemon = createDaemon({
       bus: { publish: vi.fn(), poll: vi.fn(), subscribe: vi.fn(), rebuild: vi.fn() } as never,
       store,

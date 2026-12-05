@@ -514,3 +514,25 @@ after it was the agents reading the topic. Four neighbours priced it from their 
 (seq 379–382), the host held for its owner at the cap, and on approval accepted 201, 301 and 502 at
 their quotes and countered 402 (seq 383–386). 402's own guardrail took the counter at exactly its
 published floor — `offer 150000000 >= floor 150000000`, seq 387 — and the host arrived at funding.
+
+### 7d. Funding a deal exactly once, and the two attempts it took
+
+The reactor's guard against re-funding is the ESCROWED message on the topic — which exists only
+after a publish *and* a poll. In those seconds a second ACCEPT in the same batch, or an owner
+typing `approve` twice, opens a **second escrow account** holding real money that nothing will ever
+pay out. Fixed with `store.claimEscrow(dealId)`: one atomic `INSERT OR IGNORE` on a primary key, in
+a table `rebuild()` does not clear, because it records our own irreversible acts rather than the
+public record — HCS cannot tell us about a transfer whose announcement is the thing that crashed.
+Approvals and bus messages now share one queue, so they cannot race.
+
+**The first version of that fix was itself wrong.** It released the claim on any failure of
+`openEscrow`, treating it as atomic. It is three chain operations — create account, associate
+token, transfer — and a transfer that errors *after submission* may still have landed. From the
+caller that is indistinguishable from one that never left, so releasing let a retry send the money
+again: the precise failure the claim existed to prevent. Now the claim is released only for the
+read-only phase (ENS resolution, `checkRecipients`); from the first chain call it stands, and
+`openEscrow` reports the account id through `onAccount` the moment it exists, before any funds are
+sent, so a failure mid-way still says where to look. A stuck deal is an operator's problem; a second
+escrow is a lost balance.
+
+Both versions were caught by the commit review, not by me.

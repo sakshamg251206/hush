@@ -74,10 +74,19 @@ export function createSettlement(deps: SettleDeps) {
    * admin). No single party — us included — can move the money alone. The flip
    * side, stated plainly in README §13: any *two* of us can.
    */
-  async function openEscrow(dealId: string, prices: number): Promise<Escrow> {
+  async function openEscrow(dealId: string, prices: number, onAccount?: (id: string) => void): Promise<Escrow> {
     const bond = bondFor(prices);
     const key = thresholdKey([host.key.publicKey, treasury.key.publicKey, deps.admin.publicKey], 2);
     const account = await createAccount(client, key, 2);
+    /**
+     * Tell the caller the account id the moment it exists, before any money is
+     * sent to it. This is not bookkeeping: if the transfer below fails after
+     * being submitted, nobody can tell from here whether it landed, and the
+     * only way to find out — or to get the money back — is to know which
+     * account to look at. Without this, a failed transfer leaves funds in an
+     * account whose id died with the exception.
+     */
+    onAccount?.(account.toString());
     // One member key signs; the operator's own signature is the second of the two.
     await associate(client, token, account, host.key);
     await transfer(client, tokenTransfer(token, host.id, account, prices + bond), [host.key]);

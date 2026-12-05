@@ -118,13 +118,19 @@ const daemon = createDaemon({
     }
 
     /**
-     * Everything up to the transfer can fail without costing anything, so the
-     * claim is handed back and the deal may be funded later. Once `openEscrow`
-     * returns, the money has left the host's account and the claim is kept
-     * whatever happens next — a stranded claim is an operator's problem, a
-     * second escrow is a lost balance.
+     * The claim is handed back only for failures that provably cost nothing —
+     * reading ENS, and checking the recipients. Everything in that first block
+     * is a read.
+     *
+     * Nothing after it is releasable. `openEscrow` is three chain operations
+     * (create the account, associate the token, transfer), and a transfer that
+     * errors *after submission* may still have landed: from here that is
+     * indistinguishable from one that never left. Releasing on it would let a
+     * retry open a second escrow and send the money a second time, which is
+     * the exact failure the claim exists to prevent. So once the first chain
+     * call is made the claim stands, and a deal stuck that way is an
+     * operator's problem rather than a lost balance.
      */
-    let escrow;
     let awards: Award[];
     try {
       awards = await Promise.all(
@@ -136,12 +142,18 @@ const daemon = createDaemon({
       // §6, and not a formality: re-resolve every recipient and refuse the lot
       // if one has moved since it agreed.
       settle.checkRecipients(awards, Object.fromEntries(awards.map((a) => [a.flat, a.hederaAccount])));
-      escrow = await settle.openEscrow(dealId, prices.reduce((s, p) => s + p.price, 0));
     } catch (e) {
       store.releaseEscrow(dealId);
       throw e;
     }
-    store.noteEscrow(dealId, escrow.account.toString());
+
+    // Past this line the claim is never released. The account id is recorded as
+    // soon as it exists, so a failure mid-way still says where the money is.
+    const escrow = await settle.openEscrow(
+      dealId,
+      prices.reduce((s, p) => s + p.price, 0),
+      (account) => store.noteEscrow(dealId, account),
+    );
     console.log(`   escrow ${escrow.account.toString()}  https://hashscan.io/testnet/account/${escrow.account.toString()}`);
 
     const endsIn = Math.round((Date.parse(deal.end_ts) - Date.now()) / 1000);
