@@ -348,7 +348,7 @@ async function neighbourQuote(
   const d = out.decision;
   const base = { v: 1 as const, dealId: msg.dealId, from: me, to: msg.from, ts: new Date(ctx.now?.() ?? Date.now()).toISOString() };
   if (d.action === "DECLINE")
-    return [{ kind: "publish", msg: { ...base, type: "DECLINE", body: { reason: d.reason } }, why: `priced by ${out.source}` }];
+    return [{ kind: "publish", msg: { ...base, type: "DECLINE", body: { reason: d.reason } }, why: priced(out) }];
   return [
     {
       kind: "publish",
@@ -357,10 +357,25 @@ async function neighbourQuote(
         type: "QUOTE",
         body: { price: d.price, currency: "USDC" as const, reason: d.reason, ...(d.conditions ? { conditions: d.conditions } : {}) },
       },
-      why: `priced by ${out.source}`,
+      why: priced(out),
     },
   ];
 }
+
+/**
+ * Where a price came from, and — when it did not come from the model — why.
+ *
+ * "priced by fallback" on its own is the least useful line in the log: it is
+ * also what you see when the API key is missing, when the model returned prose
+ * instead of JSON, and when it quoted below its owner's floor. Those are three
+ * different problems and the demo should not make you guess which. The claim
+ * being made on stage is that agents price their owner's situation, so the one
+ * thing that must never be quiet is the formula standing in for them.
+ */
+const priced = (out: { source: string; notes: string[] }): string =>
+  out.source === "llm"
+    ? "priced by llm"
+    : `priced by fallback — ${out.notes.join("; ") || "no reason recorded"}`;
 
 /**
  * A neighbour answers a counter-offer. The floor is not advice: an agent that
@@ -558,6 +573,25 @@ function hostMaybeEscrow(ctx: AgentCtx, dealId: string, rows: readonly MessageRo
     budget: effectiveBudget(ctx, rows),
     cap: ctx.config.cap,
   });
+  /**
+   * A night nobody charges for is still a deal — it is just not a payment.
+   *
+   * Every flat quoting zero is the correct answer to a Tuesday afternoon, and
+   * the first live run through the new front door did exactly that and then
+   * created a Hedera escrow account to hold nothing, which `splitTx` rightly
+   * refused as "no payouts and no refund". The account creation was spent
+   * before the refusal. Nothing to hold means nothing to schedule and nothing
+   * to settle, so it says so and stops.
+   */
+  const total = prices.reduce((s, p) => s + p.price, 0);
+  if (total === 0)
+    return [
+      {
+        kind: "note",
+        line: `${dealId} is agreed at no cost — ${covered.length} flat(s) do not mind these hours, so there is nothing to escrow`,
+      },
+    ];
+
   const escrow: Intent = { kind: "escrow", dealId, prices, why: `${budget.rule}: ${budget.detail}` };
   if (budget.decision === "deny") return [{ kind: "note", line: `host will not fund ${dealId}: ${budget.detail}` }];
   if (budget.decision === "needs-human") return [{ kind: "needs-human", dealId, detail: budget.detail, resume: [escrow] }];

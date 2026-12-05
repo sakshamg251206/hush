@@ -16,6 +16,7 @@
     "setup:uniswap": "tsx scripts/setup-uniswap.ts",
     "smoke:bus": "tsx scripts/bus-smoke.ts",
     "smoke:brain": "tsx scripts/brain-smoke.ts",
+    "smoke:web": "tsx scripts/web-smoke.ts",
     "demo": "tsx scripts/demo-run.ts",
     "web": "tsx scripts/agentd.ts",
     "agentd": "tsx scripts/agentd.ts",

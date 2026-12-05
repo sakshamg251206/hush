@@ -1,6 +1,16 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 /**
+ * Room for a reply, and for whatever a reasoning model spends before it.
+ *
+ * 512 was enough for the answer and not for the thinking: `gpt-oss` returns its
+ * reasoning separately and then ran out of budget before writing any content,
+ * which arrived here as the splendidly unhelpful "no JSON object in reply: "
+ * with nothing after the colon. The answer itself is about 30 tokens.
+ */
+const MAX_TOKENS = 1200;
+
+/**
  * The entire LLM boundary: one function, text in / text out. Keeping it this thin
  * is what lets every test in this package run offline against a stub — no mocking
  * of the SDK, no network in CI.
@@ -22,7 +32,7 @@ export function anthropicLlm(opts: { apiKey?: string | undefined; model?: string
   return async ({ system, user }) => {
     const res = await client.messages.create({
       model,
-      max_tokens: 512,
+      max_tokens: MAX_TOKENS,
       system,
       messages: [{ role: "user", content: user }],
     });
@@ -56,7 +66,7 @@ export function openaiLlm(
       headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model,
-        max_tokens: 512,
+        max_tokens: MAX_TOKENS,
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -72,11 +82,22 @@ export function openaiLlm(
 }
 
 /**
- * Whichever brain this machine is actually configured for. Anthropic wins when
- * its key is present because the prompts were written against it; otherwise any
- * OpenAI-compatible provider; otherwise `null` and the deterministic fallback
- * (§5.1) prices every quote. The demo prints which of the three it got, so a
- * judge is never told an agent reasoned when a formula did the work.
+ * Whichever brain this machine is actually configured for. Anthropic first,
+ * because the prompts were written against it; then any OpenAI-compatible
+ * provider; then `null` and the deterministic fallback (§5.1) prices every
+ * quote. The demo prints which of the three it got, so a judge is never told an
+ * agent reasoned when a formula did the work.
+ *
+ * Selection on key presence alone, which is what this did, picks a provider
+ * that cannot answer. Every quote in three live runs came from the formula
+ * because an API key with no credit on the account still passes `if (apiKey)` —
+ * and still passes `/v1/models`, which is what the environment check was
+ * probing. The symptom was one word, "fallback", in a log line, and the whole
+ * claim that agents price their owner's situation rested on it.
+ *
+ * So the choice is made by asking. One tiny completion per candidate at boot:
+ * a provider that will not answer a six-token question will not price a night
+ * either, and knowing that at boot is worth the second it costs.
  */
 export function pickLlm(): { llm: Llm | null; source: string } {
   const anthropic = anthropicLlm();
@@ -86,6 +107,44 @@ export function pickLlm(): { llm: Llm | null; source: string } {
   return { llm: null, source: "deterministic fallback (§5.1) — no LLM key set" };
 }
 
+/** Does this brain actually answer? The cheapest possible real call. */
+export async function probe(llm: Llm): Promise<string | null> {
+  try {
+    await llm({ system: "Reply with the single character: 1", user: "ping" });
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+/**
+ * The first configured brain that answers, with a line about each one that did
+ * not. Prefer this to `pickLlm` anywhere a real negotiation is about to happen.
+ */
+export async function pickWorkingLlm(): Promise<{ llm: Llm | null; source: string; notes: string[] }> {
+  const notes: string[] = [];
+  const candidates: { llm: Llm | null; source: string }[] = [
+    { llm: anthropicLlm(), source: `Anthropic ${DEFAULT_MODEL}` },
+    {
+      llm: openaiLlm(),
+      source: `${process.env["HUSH_LLM_BASE_URL"] ?? "?"} ${process.env["HUSH_LLM_MODEL"] ?? "?"}`,
+    },
+  ];
+  for (const c of candidates) {
+    if (!c.llm) continue;
+    const failed = await probe(c.llm);
+    if (!failed) return { llm: c.llm, source: c.source, notes };
+    notes.push(`${c.source}: ${failed.slice(0, 160)}`);
+  }
+  return {
+    llm: null,
+    source: notes.length
+      ? "deterministic fallback (§5.1) — every configured provider refused"
+      : "deterministic fallback (§5.1) — no LLM key set",
+    notes,
+  };
+}
+
 /**
  * Pull the JSON object out of a model reply. Models wrap JSON in fences or a
  * sentence often enough that failing on it would waste the one retry we allow.
@@ -93,6 +152,7 @@ export function pickLlm(): { llm: Llm | null; source: string } {
 export function extractJson(text: string): unknown {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
+  if (!text.trim()) throw new Error("the model returned an empty reply (a reasoning model may have spent the whole token budget before writing an answer)");
   if (start === -1 || end <= start) throw new Error(`no JSON object in reply: ${text.slice(0, 120)}`);
   return JSON.parse(text.slice(start, end + 1));
 }

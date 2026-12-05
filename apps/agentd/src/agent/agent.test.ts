@@ -700,3 +700,22 @@ describe("reputation answers to the evidence, not the accusation", () => {
     );
   });
 });
+
+/**
+ * Every flat quoting zero is the right answer to a Tuesday afternoon, and the
+ * first live run through the new front door did exactly that — then created a
+ * Hedera escrow account to hold nothing, which `splitTx` refused as "no payouts
+ * and no refund" *after* the account had been paid for.
+ */
+describe("a night nobody charges for", () => {
+  it("is agreed without an escrow", async () => {
+    const rows = [row(request)];
+    for (const label of ["402", "301"]) {
+      rows.push(row({ v: 1, type: "QUOTE", dealId: DEAL, from: n(label), to: n("302"), ts, body: { price: 0, currency: "USDC", reason: "these hours are fine" } }));
+      rows.push(row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n("302"), to: n(label), ts, body: { price: 0, terms: { endBy: request.body.end } } }));
+    }
+    const out = await react(ctxFor("302", { flats: [n("302"), n("402"), n("301")], history: () => rows }), signed(JSON.parse(rows[rows.length - 1]!.raw) as Unsigned));
+    expect(out.map((i) => i.kind)).not.toContain("escrow");
+    expect(out.map((i) => (i.kind === "note" ? i.line : ""))).toContainEqual(expect.stringMatching(/nothing to escrow/));
+  });
+});

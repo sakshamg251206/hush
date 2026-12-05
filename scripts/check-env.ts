@@ -89,37 +89,76 @@ const anthropic = process.env["ANTHROPIC_API_KEY"] ?? "";
 const llmBase = (process.env["HUSH_LLM_BASE_URL"] ?? "").replace(/\/$/, "");
 const llmKey = process.env["HUSH_LLM_KEY"] ?? "";
 const llmModel = process.env["HUSH_LLM_MODEL"] ?? "";
-if (!anthropic && !llmKey) {
+
+/**
+ * Probe every configured provider with a real completion, in the order the
+ * daemon tries them, and say which one would actually price tonight's quotes.
+ *
+ * This used to check Anthropic against `/v1/models`, which succeeds on a key
+ * whose account has no credit — so the check said "ANTHROPIC_API_KEY works",
+ * the daemon said "priced by fallback", and the two were both telling the truth
+ * about different questions. Three live demo runs were priced by a formula
+ * because of it. A brain is only working if it answers a question.
+ *
+ * It also only ever probed one of the two, so a second configured provider that
+ * would have worked was never found.
+ */
+const brains: { name: string; probe: () => Promise<string | null> }[] = [];
+if (anthropic)
+  brains.push({
+    name: `Anthropic ${anthropic.startsWith("sk-ant-") ? "" : "(key does not start sk-ant-) "}claude-sonnet-5-5`,
+    probe: async () => {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": anthropic, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 4, messages: [{ role: "user", content: "ping" }] }),
+      });
+      if (res.ok) return null;
+      const detail = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message;
+      return `HTTP ${res.status}${detail ? ` — ${detail}` : ""}`;
+    },
+  });
+if (llmKey) {
+  if (!llmBase || !llmModel) fail("HUSH_LLM_KEY is set but HUSH_LLM_BASE_URL or HUSH_LLM_MODEL is missing");
+  else
+    brains.push({
+      name: `${llmBase} ${llmModel}`,
+      probe: async () => {
+        // Ask the provider rather than trust the id: a renamed model is a 404 at
+        // the worst moment, and `scripts/llm-models.ts` exists to avoid that.
+        const res = await fetch(`${llmBase}/chat/completions`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${llmKey}` },
+          body: JSON.stringify({ model: llmModel, max_tokens: 4, messages: [{ role: "user", content: "ping" }] }),
+        });
+        return res.ok ? null : `HTTP ${res.status} — ${(await res.text()).slice(0, 160)}`;
+      },
+    });
+}
+
+if (!brains.length)
   warn(
     "no LLM key set — every price will come from the deterministic fallback (§5.1). " +
       "Set ANTHROPIC_API_KEY, or HUSH_LLM_BASE_URL + HUSH_LLM_KEY + HUSH_LLM_MODEL.",
   );
-} else if (llmKey && !anthropic) {
-  if (!llmBase || !llmModel) {
-    fail("HUSH_LLM_KEY is set but HUSH_LLM_BASE_URL or HUSH_LLM_MODEL is missing");
-  } else {
-    // Ask the provider rather than trust the id: a renamed model is a 404 at the
-    // worst moment, and `scripts/llm-models.ts` exists precisely to avoid that.
-    const res = await fetch(`${llmBase}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${llmKey}` },
-      body: JSON.stringify({ model: llmModel, max_tokens: 8, messages: [{ role: "user", content: "ping" }] }),
-    });
-    if (res.ok) pass(`HUSH_LLM_KEY works — ${llmBase} answered as ${llmModel}`);
-    else fail(`${llmBase} rejected ${llmModel}: HTTP ${res.status} — ${(await res.text()).slice(0, 160)}`);
-  }
-} else if (!anthropic.startsWith("sk-ant-")) fail("ANTHROPIC_API_KEY does not start sk-ant-");
 else {
-  const res = await fetch("https://api.anthropic.com/v1/models?limit=1", {
-    headers: { "x-api-key": anthropic, "anthropic-version": "2023-06-01" },
-  });
-  if (res.ok) {
-    const { data } = (await res.json()) as { data: { id: string }[] };
-    pass(`ANTHROPIC_API_KEY works — /v1/models returned ${data[0]?.id ?? "no models"}`);
-  } else {
-    const detail = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message;
-    fail(`ANTHROPIC_API_KEY rejected: HTTP ${res.status}${detail ? ` — ${detail}` : ""}`);
+  let chosen: string | null = null;
+  for (const b of brains) {
+    const failed = await b.probe();
+    if (failed === null && chosen === null) {
+      chosen = b.name;
+      pass(`brain: ${b.name} answered a real completion`);
+    } else if (failed === null) {
+      pass(`${b.name} also answers (unused — ${chosen} comes first)`);
+    } else {
+      warn(`${b.name} will NOT be used: ${failed}`);
+    }
   }
+  if (!chosen)
+    fail(
+      "every configured LLM provider refused a real completion — the agents will price with the " +
+        "§5.1 formula, and \"each agent prices its owner's situation\" is a much weaker claim when a formula does it",
+    );
 }
 
 // --- ENS records agree with the Hedera accounts -------------------------------

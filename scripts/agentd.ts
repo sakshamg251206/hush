@@ -20,7 +20,7 @@ import { openStore } from "../apps/agentd/src/store/index.js";
 import { liveBus } from "../apps/agentd/src/bus/live.js";
 import { createDaemon, ensDirectory } from "../apps/agentd/src/daemon.js";
 import { loadFlatConfigs } from "../apps/agentd/src/config.js";
-import { pickLlm } from "../apps/agentd/src/brain/llm.js";
+import { pickWorkingLlm } from "../apps/agentd/src/brain/llm.js";
 import type { AgentConfig } from "../apps/agentd/src/agent/index.js";
 import { createSettlement, type Award } from "../apps/agentd/src/settle/index.js";
 import { legs, nextRep, settledBody, type Swap } from "../apps/agentd/src/settle/finish.js";
@@ -57,8 +57,14 @@ const agents = await Promise.all(
 
 const store = openStore();
 const bus = liveBus({ store });
-const picked = pickLlm();
+const picked = await pickWorkingLlm();
 console.log(`brain: ${picked.source}`);
+for (const note of picked.notes) console.log(`  not using ${note}`);
+if (!picked.llm)
+  console.log(
+    `  Every price tonight will come from the §5.1 formula. That is a supported mode, not a broken one,\n` +
+      `  but "each agent prices its owner's situation" is a much weaker claim when a formula does it.`,
+  );
 
 const rules = await directory.rules();
 

@@ -10,7 +10,7 @@
  */
 import "dotenv/config";
 import {
-  pickLlm,
+  pickWorkingLlm,
   BUILDING_RULES,
   FALLBACK_REASONS,
   HOST,
@@ -89,7 +89,7 @@ async function round(label: string, brain: Brain) {
   }
 }
 
-const picked = pickLlm();
+const picked = await pickWorkingLlm();
 if (!picked.llm)
   throw new Error(
     "no LLM key set — the live half of this smoke cannot run. Set ANTHROPIC_API_KEY, or " +
@@ -100,7 +100,7 @@ await round(`live API (${picked.source})`, { llm: picked.llm });
 // Prove the demo survives the API being gone: same request, no keys at all.
 for (const k of ["ANTHROPIC_API_KEY", "HUSH_LLM_KEY", "HUSH_LLM_BASE_URL", "HUSH_LLM_MODEL"])
   delete process.env[k];
-await round("deterministic fallback (§5.1), no key set", { llm: pickLlm().llm });
+await round("deterministic fallback (§5.1), no key set", { llm: (await pickWorkingLlm()).llm });
 
 if (!sawLlm) console.log("\nWARNING: no decision came from the API this run — check the notes above.");
 console.log("\nOK — schemas valid, floors respected, no reason leaked owner context.");
