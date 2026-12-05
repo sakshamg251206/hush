@@ -103,7 +103,17 @@ const settlementFor = (label: string): ReturnType<typeof createSettlement> => {
  * receipt are owed by *this* process and nobody re-derives them. On boot it
  * says which deals are in that state instead of pretending otherwise.
  */
-type Watched = { escrow: Awaited<ReturnType<ReturnType<typeof createSettlement>["openEscrow"]>>; awards: Award[]; scheduleId: string; host: string };
+type Watched = {
+  escrow: Awaited<ReturnType<ReturnType<typeof createSettlement>["openEscrow"]>>;
+  /** What the deal agreed. Never overwritten, so a re-split always starts here. */
+  agreed: Award[];
+  /** What the current schedule will actually pay. */
+  awards: Award[];
+  scheduleId: string;
+  host: string;
+  /** A bond is forfeited once. */
+  penalised?: boolean;
+};
 const watching = new Map<string, Watched>();
 
 const resolver = await resolverOf(ens, building);
@@ -290,7 +300,7 @@ const daemon = createDaemon({
 
     // From here the deal pays itself out. This only waits for it and settles
     // the leg that cannot be scheduled.
-    watching.set(dealId, { escrow, awards, scheduleId: scheduleId.toString(), host });
+    watching.set(dealId, { escrow, agreed: awards, awards, scheduleId: scheduleId.toString(), host });
     watch(dealId);
   },
 
@@ -308,13 +318,23 @@ const daemon = createDaemon({
       console.log(`   ${dealId}: nothing being watched here to re-split (was this deal funded by this process?)`);
       return;
     }
+    if (w.penalised) {
+      console.log(`   ${dealId}: the bond has already been re-split — not doing it twice`);
+      return;
+    }
+    // Claimed before the first chain call. `recompute` deletes a schedule and
+    // creates another; a second pass would delete the *penalty* schedule and
+    // re-split an already-penalised split, which `settlementSums` would refuse
+    // — leaving the escrow with no schedule at all and the money stuck.
+    watching.set(dealId, { ...w, penalised: true });
     const settle = settlementFor(w.host.split(".")[0] ?? "");
-    const { scheduleId, awards } = await settle.recompute(w.escrow, w.scheduleId, w.awards);
+    // From the agreed split, never from a penalised one.
+    const { scheduleId, awards } = await settle.recompute(w.escrow, w.scheduleId, w.agreed);
     console.log(`   penalty schedule ${scheduleId.toString()}  https://hashscan.io/testnet/schedule/${scheduleId.toString()}`);
     for (const a of awards) console.log(`   ${a.flat} now gets ${(a.amount / 1e6).toFixed(2)} hUSDC (${evidence.length} windows of evidence)`);
     // Re-point the watcher at the replacement, or it waits forever on a
     // schedule that can never execute.
-    watching.set(dealId, { ...w, scheduleId: scheduleId.toString(), awards });
+    watching.set(dealId, { ...w, penalised: true, scheduleId: scheduleId.toString(), awards });
   },
 
   /**

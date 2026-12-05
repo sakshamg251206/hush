@@ -172,6 +172,41 @@ function agreed(rows: readonly MessageRow[]): { host: string; end: string; maxDb
 }
 
 /**
+ * The readings on this topic, as evidence — and the verdict they support.
+ *
+ * One function because three different agents ask the same question and must
+ * get the same answer: the neighbour deciding whether to report, the host
+ * deciding whether to forfeit its bond, and every agent deciding what its
+ * reputation should say. Two copies of this would be two verdicts.
+ *
+ * The timestamp filter is the part that is not obvious. A READING's `ts` is
+ * checked against consensus time by the protocol (§4.2), but `windowStart` is
+ * just a number in the body — so a flat with its own key can sign a reading
+ * *now* that claims to describe 3am, and have the host penalised for a window
+ * that never happened. A window cannot start after the message that reports it
+ * was written, and a meter reports what it just heard; anything else is not
+ * late evidence, it is invented evidence.
+ */
+const EVIDENCE_AGE_MS = 60 * 60_000;
+
+function verdict(
+  rows: readonly MessageRow[],
+  terms: { end: string; maxDb: number; affected: string[] },
+): { violation: ReturnType<typeof detectViolation>; readings: Reading[] } {
+  const readings: Reading[] = [];
+  for (const r of ofType(rows, "READING")) {
+    if (r.id === null) continue;
+    const b = body<{ windowStart: string; maxDb: number }>(r);
+    const signedAt = Date.parse(r.msg_ts ?? "");
+    const start = Date.parse(b.windowStart);
+    if (!Number.isFinite(signedAt) || !Number.isFinite(start)) continue;
+    if (start > signedAt + 30_000 || start < signedAt - EVIDENCE_AGE_MS) continue;
+    readings.push({ id: r.id, flat: String(r.sender), windowStart: b.windowStart, maxDb: b.maxDb });
+  }
+  return { violation: detectViolation(readings, terms), readings };
+}
+
+/**
  * A neighbour reads the meters and says so.
  *
  * It reports only a deal it is itself covered by, and only when its **own**
@@ -190,13 +225,7 @@ function neighbourWatch(ctx: AgentCtx, dealId: string, rows: readonly MessageRow
   // VIOLATION is on the log the point is already made.
   if (!escrowed || ofType(rows, "VIOLATION").length > 0 || ofType(rows, "SETTLED").length > 0) return [];
 
-  const readings: Reading[] = ofType(rows, "READING")
-    .filter((r) => r.id !== null)
-    .map((r) => {
-      const b = body<{ windowStart: string; maxDb: number }>(r);
-      return { id: r.id as string, flat: String(r.sender), windowStart: b.windowStart, maxDb: b.maxDb };
-    });
-  const violation = detectViolation(readings, { end: terms.end, maxDb: terms.maxDb, affected: terms.affected });
+  const { violation, readings } = verdict(rows, { end: terms.end, maxDb: terms.maxDb, affected: terms.affected });
   if (!violation) return [];
   const own = new Set(readings.filter((r) => r.flat === me).map((r) => r.id));
   if (!violation.evidence.some((id) => own.has(id))) return [];
@@ -236,13 +265,17 @@ function hostRecompute(ctx: AgentCtx, msg: Message, rows: readonly MessageRow[])
   if (!ofType(rows, "ESCROWED").length) return [{ kind: "note", line: `${msg.dealId} is not funded; nothing to re-split` }];
   if (ofType(rows, "SETTLED").length) return [{ kind: "note", line: `${msg.dealId} is already settled` }];
 
-  const readings: Reading[] = ofType(rows, "READING")
-    .filter((r) => r.id !== null)
-    .map((r) => {
-      const b = body<{ windowStart: string; maxDb: number }>(r);
-      return { id: r.id as string, flat: String(r.sender), windowStart: b.windowStart, maxDb: b.maxDb };
-    });
-  const mine = detectViolation(readings, { end: terms.end, maxDb: terms.maxDb, affected: terms.affected });
+  /**
+   * Only the first violation on the log is acted on. The store already refuses
+   * a second one (a deal that is `violated` cannot become `violated` again), so
+   * this is belt and braces — but the thing it braces against is re-splitting an
+   * escrow twice, which is the most expensive mistake in the file.
+   */
+  const first = ofType(rows, "VIOLATION")[0];
+  if (first && (first.sender !== msg.from || first.msg_ts !== msg.ts))
+    return [{ kind: "note", line: `${msg.dealId} was already re-split on ${first.sender}'s report` }];
+
+  const { violation: mine } = verdict(rows, { end: terms.end, maxDb: terms.maxDb, affected: terms.affected });
   if (!mine)
     return [
       {
@@ -265,7 +298,16 @@ function partyRep(ctx: AgentCtx, dealId: string, rows: readonly MessageRow[]): I
   const me = ctx.config.name;
   const terms = agreed(rows);
   if (!terms || (terms.host !== me && !terms.affected.includes(me))) return [];
-  const broken = ofType(rows, "VIOLATION").length > 0;
+  /**
+   * What the readings prove, not what somebody alleged.
+   *
+   * A party to the deal can get a VIOLATION onto the log, and the host already
+   * refuses to re-split on one the readings do not support — so taking the
+   * message's existence as the verdict would let a neighbour blacken a host's
+   * public reputation for free, on an accusation the same code declined to act
+   * on. Reputation and money answer to the same evidence.
+   */
+  const broken = verdict(rows, { end: terms.end, maxDb: terms.maxDb, affected: terms.affected }).violation !== null;
   // A neighbour kept its side of any deal it did not host. The host kept its
   // side only if nobody proved otherwise.
   return [{ kind: "rep", dealId, kept: terms.host === me ? !broken : true, why: broken ? "the deal was broken" : "the deal was kept" }];

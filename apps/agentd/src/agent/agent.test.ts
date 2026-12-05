@@ -456,7 +456,10 @@ describe("a funded deal reaching its end", () => {
         type: "READING",
         dealId: DEAL,
         from: flat,
-        ts,
+        // A meter signs what it just heard, so the message is written at the
+        // end of the window it describes. Readings dated hours apart from their
+        // own windows are filtered out as invented, which is the point.
+        ts: new Date(endMs + (i + 1) * 30_000).toISOString(),
         body: {
           windowStart: new Date(endMs + i * 30_000).toISOString(),
           windowEnd: new Date(endMs + (i + 1) * 30_000).toISOString(),
@@ -489,7 +492,7 @@ describe("a funded deal reaching its end", () => {
           type: "READING",
           dealId: DEAL,
           from: n("402"),
-          ts,
+          ts: new Date(endMs - (5 - i) * 30_000).toISOString(),
           body: {
             windowStart: new Date(endMs - (6 - i) * 30_000).toISOString(),
             windowEnd: new Date(endMs - (5 - i) * 30_000).toISOString(),
@@ -565,7 +568,7 @@ describe("a funded deal reaching its end", () => {
         type: "VIOLATION",
         dealId: DEAL,
         from: n("402"),
-        ts,
+        ts: new Date(endMs + 120_000).toISOString(),
         body: { rule: "past-end", evidence: [rows[rows.length - 1]!.id as string], penalty: 40_000_000 },
       }),
     );
@@ -611,7 +614,7 @@ describe("a funded deal reaching its end", () => {
           type: "READING",
           dealId: DEAL,
           from: n("402"),
-          ts,
+          ts: new Date(shortEnd + (i + 1) * 30_000).toISOString(),
           body: {
             windowStart: new Date(shortEnd + i * 30_000).toISOString(),
             windowEnd: new Date(shortEnd + (i + 1) * 30_000).toISOString(),
@@ -624,5 +627,76 @@ describe("a funded deal reaching its end", () => {
       );
     const out = await react(ctxFor("402", { history: () => rows }), last(rows));
     expect(publishes(out)[0]?.type).toBe("VIOLATION");
+  });
+});
+
+/**
+ * Evidence has to have been possible. A READING's envelope `ts` is checked
+ * against consensus time by the protocol, but `windowStart` is a number in the
+ * body — so a flat with its own key can sign a reading now that claims to
+ * describe three in the morning, and have a host forfeit a bond for a window
+ * that never happened.
+ */
+describe("invented evidence is not evidence", () => {
+  it("ignores a window that starts after the message reporting it was written", async () => {
+    const END = "2026-12-06T01:00:00.000Z";
+    const rows = [row(request)];
+    rows.push(row({ v: 1, type: "QUOTE", dealId: DEAL, from: n("402"), to: n("302"), ts, body: { price: 40_000_000, currency: "USDC", reason: "late" } }));
+    rows.push(row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n("302"), to: n("402"), ts, body: { price: 40_000_000, terms: { endBy: END } } }));
+    rows.push(row({ v: 1, type: "ESCROWED", dealId: DEAL, from: n("302"), ts, body: { escrowAccount: "0.0.900", amount: 40_000_000, bond: 20_000_000, scheduleId: "0.0.901" } }));
+    // Signed at 18:00, describing windows at 01:00 the next morning.
+    const endMs = Date.parse(END);
+    for (let i = 0; i < 4; i += 1)
+      rows.push(
+        row({
+          v: 1,
+          type: "READING",
+          dealId: DEAL,
+          from: n("402"),
+          ts,
+          body: {
+            windowStart: new Date(endMs + i * 30_000).toISOString(),
+            windowEnd: new Date(endMs + (i + 1) * 30_000).toISOString(),
+            avgDb: 74,
+            maxDb: 78,
+            n: 30,
+            hash: `0x${"4".repeat(64)}`,
+          },
+        }),
+      );
+    const last = signed(JSON.parse(rows[rows.length - 1]!.raw) as Unsigned);
+    expect(publishes(await react(ctxFor("402", { history: () => rows }), last))).toHaveLength(0);
+  });
+});
+
+/**
+ * A neighbour who is a party to the deal can get a VIOLATION onto the log. The
+ * host already refuses to re-split on one the readings do not support, so
+ * treating the message's mere existence as the verdict would let that neighbour
+ * blacken the host's public reputation for free — on an accusation the same code
+ * declined to act on.
+ */
+describe("reputation answers to the evidence, not the accusation", () => {
+  it("does not record a broken deal on an unsupported claim", async () => {
+    const END = "2026-12-06T01:00:00.000Z";
+    const rows = [row(request)];
+    rows.push(row({ v: 1, type: "QUOTE", dealId: DEAL, from: n("402"), to: n("302"), ts, body: { price: 40_000_000, currency: "USDC", reason: "late" } }));
+    rows.push(row({ v: 1, type: "ACCEPT", dealId: DEAL, from: n("302"), to: n("402"), ts, body: { price: 40_000_000, terms: { endBy: END } } }));
+    rows.push(row({ v: 1, type: "ESCROWED", dealId: DEAL, from: n("302"), ts, body: { escrowAccount: "0.0.900", amount: 40_000_000, bond: 20_000_000, scheduleId: "0.0.901" } }));
+    rows.push(row({ v: 1, type: "VIOLATION", dealId: DEAL, from: n("402"), ts, body: { rule: "past-end", evidence: ["0xinvented"], penalty: 20_000_000 } }));
+    rows.push(
+      row({
+        v: 1,
+        type: "SETTLED",
+        dealId: DEAL,
+        from: n("302"),
+        ts,
+        body: { payouts: [{ to: n("402"), amount: 40_000_000, chain: "hedera", token: "hUSDC", tx: "0.0.901" }], refund: 20_000_000 },
+      }),
+    );
+    const last = signed(JSON.parse(rows[rows.length - 1]!.raw) as Unsigned);
+    expect(await react(ctxFor("302", { history: () => rows }), last)).toContainEqual(
+      expect.objectContaining({ kind: "rep", kept: true }),
+    );
   });
 });

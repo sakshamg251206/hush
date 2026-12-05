@@ -395,6 +395,31 @@
   @media (prefers-reduced-motion: reduce) {
     * { animation: none !important; transition-duration: 0.01ms !important; }
   }
+  /* ── organise a party ──────────────────────────────────────────────────
+     The one part of this page that is not a window onto the log. Everything
+     else reports; this asks. It is deliberately the first thing under the
+     building, because "I want to have people over on Saturday" is the only
+     sentence a visitor arrives with. */
+  .organise { margin: 1.4rem 0 0; padding: 1.1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(180deg, rgba(20, 24, 51, 0.9), rgba(11, 13, 26, 0.9)); }
+  .organise h3 { margin: 0 0 0.2rem; font: 400 1.25rem/1.15 var(--serif); }
+  .organise .why { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.84rem; max-width: 46ch; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.7rem; }
+  .fields label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.74rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .fields input, .fields select {
+    font: 400 0.95rem/1 var(--sans); color: var(--text); background: #0a0c18;
+    border: 1px solid var(--edge); border-radius: 9px; padding: 0.55rem 0.6rem; min-width: 0;
+  }
+  .fields input:focus-visible, .fields select:focus-visible { outline: 2px solid var(--quiet); outline-offset: 1px; }
+  .organise .go { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-top: 0.95rem; }
+  .organise .said { color: var(--muted); font-size: 0.82rem; margin: 0; }
+  .organise .said.bad { color: var(--noise); }
+  .organise .said.good { color: var(--money); }
+  .organise[data-locked="1"] .fields, .organise[data-locked="1"] .go .play { opacity: 0.4; pointer-events: none; }
+  .who { font-family: var(--mono); font-size: 0.78rem; color: var(--money); }
+  /* The held-deal dialog is the same element the replay uses, so a real hold
+     and a narrated one look identical on purpose — it is the same decision. */
+  .approve .real { color: var(--window); font-size: 0.78rem; margin: 0 0 0.3rem; letter-spacing: 0.04em; text-transform: uppercase; }
+  @media (max-width: 560px) { .fields { grid-template-columns: 1fr 1fr; } }
 </style>
 
 <header class="bar">
@@ -404,6 +429,8 @@
   <span class="addr" id="addr"></span>
   <label class="addr">night <select id="pick"></select></label>
   <a class="addr" href="/meter">the meter</a>
+  <span class="who" id="who"></span>
+  <button class="ghost" id="connect" hidden>Connect wallet</button>
 </header>
 
 <main class="stage">
@@ -450,6 +477,33 @@
   </section>
 
   <aside class="story">
+    <!-- Hidden until /api/context says agents actually run in this process: a
+         button that 503s is worse than no button. -->
+    <form class="organise" id="organise" hidden>
+      <h3>Organise a party</h3>
+      <p class="why">Your flat's agent will ask the building, collect their prices, haggle, and hold the money — all before anybody turns the music on.</p>
+      <div class="fields">
+        <label>Your flat<select id="f-flat"></select></label>
+        <label>Date<input type="date" id="f-date" required></label>
+        <label>From<input type="time" id="f-from" value="22:00" required></label>
+        <label>Until<input type="time" id="f-until" value="01:00" required></label>
+        <label>Loudness<select id="f-db">
+          <option value="65">65 dB · conversation and music</option>
+          <option value="75" selected>75 dB · a real party</option>
+          <option value="85">85 dB · a loud one</option>
+        </select></label>
+        <label>Kind<select id="f-kind">
+          <option value="party">party</option>
+          <option value="music">music</option>
+          <option value="renovation">renovation</option>
+        </select></label>
+        <label>Budget (hUSDC)<input type="number" id="f-budget" min="0" step="1" value="400"></label>
+      </div>
+      <div class="go">
+        <button class="play" id="ask" type="submit">Ask the building</button>
+        <p class="said" id="said">Connect the wallet that owns your flat first.</p>
+      </div>
+    </form>
     <h2>Tonight</h2>
     <div class="sub" id="storysub">Every line is a signed message on a public log. Open a proof to see it.</div>
     <ol class="beats" id="beats"></ol>
@@ -565,6 +619,7 @@
 
 <div class="approve" id="approve" role="alertdialog" aria-hidden="true">
   <h3>Your agent needs you</h3>
+  <p class="real" id="approvereal" hidden>This is a real hold. Your agent has stopped.</p>
   <p id="approvetext"></p>
   <div class="row">
     <button class="play" id="approveyes">Approve</button>
@@ -952,8 +1007,19 @@
     step();
   }
 
-  function askOwner(detail) {
-    $("approvetext").textContent = `${detail}. A person decides this one, not the agent.`;
+  /**
+   * The same dialog for a narrated hold and a real one, which is the honest
+   * thing: it is the same decision, and the agent has genuinely stopped in both
+   * stories. `live` is the deal id when the hold is real — then the buttons go
+   * to the daemon instead of to the player, and the dialog says so.
+   */
+  let held = null;
+  function askOwner(detail, live) {
+    held = live ?? null;
+    $("approvereal").hidden = !live;
+    $("approvetext").textContent = live
+      ? `${detail} Approving signs nothing here — it releases the commitment your agent already prepared.`
+      : `${detail}. A person decides this one, not the agent.`;
     $("approve").classList.add("on");
     $("approve").setAttribute("aria-hidden", "false");
     $("scrim").classList.add("on");
@@ -962,10 +1028,20 @@
   const closeApprove = () => {
     $("approve").classList.remove("on");
     $("approve").setAttribute("aria-hidden", "true");
+    held = null;
     if (!$("card").classList.contains("on")) $("scrim").classList.remove("on");
   };
-  $("approveyes").addEventListener("click", () => { closeApprove(); player.resume(); });
-  $("approveno").addEventListener("click", () => { closeApprove(); player.pause(); });
+  const decide = async (verb) => {
+    const deal = held;
+    closeApprove();
+    if (!deal) { verb === "approve" ? player.resume() : player.pause(); return; }
+    try {
+      await api(`/api/${verb}`, { dealId: deal });
+      say(verb === "approve" ? "Approved. Your agent is committing the night now." : "Declined. Nothing was escrowed and no money moved.", "good");
+    } catch (e) { say(String(e.message ?? e), "bad"); }
+  };
+  $("approveyes").addEventListener("click", () => { void decide("approve"); });
+  $("approveno").addEventListener("click", () => { void decide("decline"); });
 
   /* ── story panel ────────────────────────────────────────── */
   function drawStory(beats) {
@@ -1235,15 +1311,133 @@
     if (!settled && !player.playing) player.resume();
   }
 
+  /* ── the application ────────────────────────────────────────
+     Everything above this line reads the public log. Everything below it asks
+     the daemon to do something, and so every call carries a session the owner
+     opened with their own wallet. No key reaches this file. */
+
+  let session = null;
+  const say = (text, kind) => {
+    $("said").textContent = text;
+    $("said").className = `said${kind ? ` ${kind}` : ""}`;
+  };
+
+  /** Every write goes through here, so the session header is never forgotten. */
+  async function api(path, body) {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(session ? { authorization: `Bearer ${session.token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error ?? `${path} failed (${res.status})`);
+    return out;
+  }
+
+  /**
+   * Prove you own the flat, with ENS as the authority.
+   *
+   * The wallet signs a sentence, not a transaction: no gas, and nothing it
+   * authorises on chain. The server recovers the address and checks it against
+   * the flat's own `hush.owner` record, so who may spend a flat's budget is a
+   * fact published on Sepolia rather than a row in a database here.
+   */
+  async function connect() {
+    const eth = window.ethereum;
+    if (!eth) { say("No wallet in this browser. MetaMask or any EIP-1193 wallet works; it only has to sign a message.", "bad"); return; }
+    const flat = $("f-flat").value;
+    try {
+      say("Waiting for your wallet…");
+      const [address] = await eth.request({ method: "eth_requestAccounts" });
+      const { nonce, message } = await api("/api/nonce", { flat, address });
+      const signature = await eth.request({ method: "personal_sign", params: [message, address] });
+      session = await api("/api/signin", { nonce, signature });
+      $("who").textContent = `${session.address.slice(0, 6)}…${session.address.slice(-4)} · ${flat.split(".")[0]}`;
+      $("connect").textContent = "Connected";
+      $("organise").dataset["locked"] = "0";
+      say(`ENS says this wallet owns ${flat}. Pick a night.`, "good");
+    } catch (e) {
+      // 4001 is the user closing the wallet, which is not an error worth shouting about.
+      say(e?.code === 4001 ? "Signature cancelled." : String(e.message ?? e), "bad");
+    }
+  }
+
+  /** Local wall-clock date+time from the form, as an instant the agents can read. */
+  const instantOf = (date, time, rollOver) => {
+    const d = new Date(`${date}T${time}`);
+    if (rollOver) d.setDate(d.getDate() + 1);
+    return d.toISOString();
+  };
+
+  async function ask(ev) {
+    ev.preventDefault();
+    if (!session) { say("Connect the wallet that owns your flat first.", "bad"); return; }
+    const date = $("f-date").value;
+    const from = $("f-from").value;
+    const until = $("f-until").value;
+    if (!date || !from || !until) { say("Pick a date and a window.", "bad"); return; }
+    // An until earlier than the from means the night crosses midnight, which is
+    // the usual case for a party and the whole reason quiet hours exist.
+    const start = instantOf(date, from, false);
+    const end = instantOf(date, until, until <= from);
+    const budget = Math.round(Number($("f-budget").value || 0) * 1e6);
+    try {
+      say("Asking the building…");
+      const { dealId } = await api("/api/request", {
+        flat: session.flat, start, end, maxDb: Number($("f-db").value), kind: $("f-kind").value,
+        ...(budget > 0 ? { budget } : {}),
+      });
+      say(`Asked. ${dealId} is on the building's log — the agents are answering now.`, "good");
+      // Jump the page to the deal that was just created and let the existing
+      // follower take it from there.
+      await load(dealId);
+      $("pick").value = dealId;
+    } catch (e) { say(String(e.message ?? e), "bad"); }
+  }
+
+  /**
+   * A deal the owner has to decide. Polled rather than pushed because the hold
+   * can appear seconds after the request, while the page is doing nothing else.
+   */
+  async function checkHolds() {
+    if (!session) return;
+    try {
+      const mine = (await (await fetch("/api/pending")).json()).filter((p) => p.flat === session.flat);
+      const first = mine[0];
+      if (first && held !== first.dealId && !$("approve").classList.contains("on"))
+        askOwner(`${humanise(first.detail)} on ${first.dealId}.`, first.dealId);
+    } catch { /* the log is still readable without this */ }
+  }
+
   async function boot() {
     drawStars();
     ctx = await (await fetch("/api/context")).json();
     $("sign").textContent = ctx.building ?? "";
+    if (ctx.live) {
+      const flats = await (await fetch("/api/flats")).json();
+      // Only flats whose agent actually runs here can be hosted from, and only
+      // claimed ones can be proven. Say which, rather than failing at sign-in.
+      $("f-flat").replaceChildren(...flats.filter((f) => f.hosted).map((f) => {
+        const o = el("option", null, `Flat ${f.label}${f.owner ? "" : " — unclaimed"}`);
+        o.value = f.name;
+        o.disabled = !f.owner;
+        return o;
+      }));
+      $("f-date").value = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+      $("organise").hidden = false;
+      $("organise").dataset["locked"] = "1";
+      $("connect").hidden = false;
+      $("connect").addEventListener("click", () => { void connect(); });
+      $("organise").addEventListener("submit", (e) => { void ask(e); });
+      setInterval(() => { void checkHolds(); }, 3000);
+    }
     $("addr").replaceChildren();
     if (ctx.topicId) $("addr").append(link(hashscan("topic", ctx.topicId), `topic ${ctx.topicId}`));
     const deals = (await (await fetch("/api/deals")).json()).filter((x) => x.messages > 4);
     if (!deals.length) {
-      $("caption").replaceChildren(el("span", null, "The building is quiet tonight. Run pnpm demo."));
+      $("caption").replaceChildren(el("span", null, ctx.live
+        ? "The building is quiet tonight. Ask for a night and watch the agents answer."
+        : "The building is quiet tonight."));
       return;
     }
     $("pick").replaceChildren(...deals.map((x, i) => {
