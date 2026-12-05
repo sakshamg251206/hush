@@ -24,6 +24,11 @@ Open these tabs in this order so you never type a URL on camera:
 5. the Etherscan tx — paste the id the run prints at step 9
 6. the terminal running `pnpm demo`
 
+Open on `localhost:4600`, not the terminal. The page states what HUSH is in one sentence, then shows
+the building with each flat's asked / settled-on / paid figures and the six steps of the night in
+plain English, each with its own explorer link. Give it the first 20 seconds before you start the
+run — it is the only screen that explains the product without you narrating it.
+
 Terminal at ~16pt, dark, window wide enough that no line wraps. The run prints every link; keep it
 visible so a judge can see you are not reading from a script of pre-baked URLs.
 

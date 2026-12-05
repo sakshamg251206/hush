@@ -53,6 +53,15 @@ const server = createServer((req, res) => {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
         return;
       }
+      if (url.pathname === "/api/context") {
+        // The page needs the building's name and topic to link out to HashScan.
+        const [status, headers, body] = json({
+          building: process.env["HUSH_BUILDING_NAME"] ?? null,
+          topicId: process.env["HUSH_HCS_TOPIC_ID"] ?? null,
+        });
+        res.writeHead(status, headers).end(body);
+        return;
+      }
       if (url.pathname === "/api/deals") {
         // Newest first: the demo always wants the run that is happening now.
         const messages = store.messages();

@@ -1,127 +1,539 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8" />
-<title>HUSH — the building's negotiation log</title>
+<title>HUSH — the building that settles its own noise</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
   :root {
-    --ink: #10100e; --paper: #f6f4ef; --rule: #d9d4c7; --muted: #6b665a;
-    --host: #1f4f7a; --quote: #6b4a1f; --money: #1f5f3a; --bad: #8c2f2f;
+    --night: #141a2b;
+    --sill: #1c2439;
+    --ridge: #2a3450;
+    --linen: #ece8df;
+    --glass: #8fa3c8;
+    --lamp: #ffc24b;
+    --mint: #58d2a8;
+    --ember: #ff6b52;
+    --display: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+    --body: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
   body {
-    margin: 0; background: var(--paper); color: var(--ink);
-    font: 16px/1.55 ui-serif, Georgia, "Times New Roman", serif;
+    margin: 0;
+    background: radial-gradient(120% 80% at 80% -10%, #1d2740 0%, var(--night) 55%) fixed;
+    color: var(--linen);
+    font: 16px/1.6 var(--body);
   }
-  header { padding: 2.2rem 1.5rem 1.2rem; border-bottom: 1px solid var(--rule); }
-  h1 { margin: 0; font-size: 1.6rem; font-weight: 600; letter-spacing: -0.01em; }
-  .sub { color: var(--muted); font-size: 0.9rem; margin-top: 0.3rem; }
-  main { max-width: 56rem; margin: 0 auto; padding: 1.5rem; }
-  .status { display: flex; gap: 1.5rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
-  .status div { font-size: 0.85rem; color: var(--muted); }
-  .status b { display: block; font-size: 1.25rem; color: var(--ink); font-weight: 600; }
-  ol { list-style: none; margin: 0; padding: 0; }
-  li {
-    display: grid; grid-template-columns: 5.5rem 1fr; gap: 1rem;
-    padding: 0.7rem 0; border-top: 1px solid var(--rule);
+  a { color: var(--lamp); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
+
+  .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.4rem; }
+
+  /* ── masthead ─────────────────────────────────────────── */
+  .top { padding: 3.2rem 0 2rem; }
+  .mark {
+    font: 700 1.05rem/1 var(--display);
+    letter-spacing: 0.34em;
+    color: var(--lamp);
   }
-  .type { font: 600 0.72rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; }
-  .REQUEST, .COUNTER { color: var(--host); }
-  .QUOTE, .ACCEPT, .DECLINE { color: var(--quote); }
-  .ESCROWED, .SETTLED { color: var(--money); }
-  .VIOLATION { color: var(--bad); }
-  .GUARDRAIL, .READING { color: var(--muted); }
-  .who { font-size: 0.9rem; }
-  .who span { color: var(--muted); }
-  pre {
-    margin: 0.25rem 0 0; font: 0.78rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-    color: var(--muted); white-space: pre-wrap; word-break: break-word;
+  .lede {
+    margin: 1.1rem 0 0;
+    max-width: 30ch;
+    font: 500 clamp(2.4rem, 6.4vw, 4.4rem)/0.96 var(--display);
+    letter-spacing: -0.015em;
   }
-  .empty { color: var(--muted); padding: 2rem 0; }
-  footer { color: var(--muted); font-size: 0.8rem; padding: 1rem 1.5rem 3rem; max-width: 56rem; margin: 0 auto; }
-  a { color: inherit; }
+  .says { margin: 1.2rem 0 0; max-width: 62ch; color: var(--glass); font-size: 1.05rem; }
+  .where {
+    margin-top: 1.6rem; display: flex; align-items: center; gap: 0.9rem;
+    flex-wrap: wrap; font-size: 0.9rem; color: var(--glass);
+  }
+  .live {
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    padding: 0.25rem 0.6rem; border: 1px solid var(--ridge); border-radius: 999px;
+    color: var(--linen); font-size: 0.8rem;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); }
+  .dot.settled { background: var(--glass); }
+  select {
+    background: var(--sill); color: var(--linen); border: 1px solid var(--ridge);
+    border-radius: 6px; padding: 0.3rem 0.5rem; font: inherit; font-size: 0.85rem;
+  }
+
+  h2 {
+    margin: 0 0 1.4rem;
+    font: 500 1.55rem/1.1 var(--display);
+    letter-spacing: 0.005em;
+  }
+  h2 small { display: block; margin-top: 0.35rem; font: 400 0.92rem/1.5 var(--body); color: var(--glass); }
+  section { padding: 2.6rem 0; border-top: 1px solid var(--ridge); }
+
+  /* ── the building ─────────────────────────────────────── */
+  .tonight { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 2.6rem; align-items: start; }
+  .floors { display: flex; flex-direction: column; gap: 3px; }
+  .floor {
+    display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); gap: 1.1rem; align-items: stretch;
+    background: var(--sill); border: 1px solid var(--ridge); border-radius: 3px;
+    padding: 0.9rem 1.1rem;
+  }
+  .floor.host { background: #241f33; border-color: #4a3b63; }
+  .plate {
+    font: 500 2.1rem/1 var(--display); letter-spacing: -0.01em;
+    align-self: center; color: var(--linen);
+  }
+  .floor.dark .plate { color: var(--glass); }
+  .pane { min-width: 0; }
+  .role { font-size: 0.78rem; color: var(--glass); }
+  .floor.host .role { color: #c7a8f0; }
+  .said { margin-top: 0.15rem; }
+  .said q { color: var(--linen); font-size: 0.96rem; quotes: "“" "”"; }
+  .nums {
+    display: flex; gap: 1.6rem; flex-wrap: wrap; margin-top: 0.55rem;
+    font-size: 0.82rem; color: var(--glass);
+  }
+  .nums b { font: 500 1.15rem/1 var(--display); color: var(--linen); display: block; }
+  .nums .owed b { color: var(--lamp); }
+  .nums .loud b { color: var(--ember); }
+  .note { margin-top: 0.5rem; font-size: 0.82rem; color: var(--lamp); }
+  .window {
+    height: 5px; margin-top: 0.8rem; border-radius: 2px;
+    background: color-mix(in oklab, var(--lamp) calc(var(--glow, 0) * 100%), #242e47);
+  }
+
+  /* ── ledger ───────────────────────────────────────────── */
+  .ledger { position: sticky; top: 1.5rem; background: var(--sill); border: 1px solid var(--ridge); border-radius: 3px; padding: 1.4rem; }
+  .ledger h3 { margin: 0 0 1rem; font: 500 1.1rem/1.2 var(--display); }
+  .big { font: 500 2.6rem/1 var(--display); letter-spacing: -0.02em; }
+  .big span { font-size: 1rem; color: var(--glass); letter-spacing: 0; }
+  .bar { display: flex; height: 10px; margin: 1rem 0 0.5rem; border-radius: 2px; overflow: hidden; background: #242e47; }
+  .bar i { display: block; }
+  .bar .paid { background: var(--mint); }
+  .bar .bond { background: var(--lamp); }
+  .bar .lost { background: var(--ember); }
+  .key { display: grid; gap: 0.5rem; margin-top: 0.9rem; font-size: 0.85rem; color: var(--glass); }
+  .key div { display: flex; gap: 0.5rem; align-items: baseline; }
+  .key em { width: 9px; height: 9px; border-radius: 2px; flex: none; margin-top: 0.35rem; }
+  .trust { margin-top: 1.2rem; padding-top: 1.1rem; border-top: 1px solid var(--ridge); font-size: 0.85rem; color: var(--glass); }
+
+  /* ── the night, in order ──────────────────────────────── */
+  .steps { display: grid; gap: 0; }
+  .step {
+    display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 1.2rem;
+    padding: 1.25rem 0; border-top: 1px solid var(--ridge);
+  }
+  .step:first-child { border-top: 0; }
+  .step.pending { opacity: 0.42; }
+  .n { font: 500 1.5rem/1 var(--display); color: var(--glass); }
+  .step h4 { margin: 0; font: 500 1.18rem/1.25 var(--display); }
+  .step.hit h4 { color: var(--lamp); }
+  .step.bad h4 { color: var(--ember); }
+  .step p { margin: 0.35rem 0 0; max-width: 64ch; color: var(--glass); }
+  .step p b { color: var(--linen); font-weight: 500; }
+  .chain { margin-top: 0.5rem; display: flex; gap: 1.1rem; flex-wrap: wrap; font-size: 0.85rem; }
+
+  /* ── the log ──────────────────────────────────────────── */
+  details { border-top: 1px solid var(--ridge); }
+  summary { padding: 1.1rem 0; cursor: pointer; font: 500 1.1rem/1.2 var(--display); }
+  summary::marker { color: var(--glass); }
+  .log { margin: 0 0 1rem; padding: 0; list-style: none; }
+  .log li {
+    display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem;
+    padding: 0.55rem 0; border-top: 1px solid #222b42;
+  }
+  .kind { font: 0.7rem/1.7 var(--mono); color: var(--glass); }
+  .kind.REQUEST, .kind.COUNTER { color: #9fc0ef; }
+  .kind.QUOTE, .kind.ACCEPT, .kind.DECLINE { color: var(--lamp); }
+  .kind.ESCROWED, .kind.SETTLED { color: var(--mint); }
+  .kind.VIOLATION { color: var(--ember); }
+  .line { min-width: 0; font-size: 0.92rem; }
+  .line b { font-weight: 600; }
+  .line i { color: var(--glass); font-style: normal; }
+  .raw { margin: 0.2rem 0 0; font: 0.72rem/1.5 var(--mono); color: #6d7b96; white-space: pre-wrap; word-break: break-all; }
+
+  footer { padding: 2rem 0 4rem; color: var(--glass); font-size: 0.85rem; border-top: 1px solid var(--ridge); }
+  footer p { max-width: 70ch; margin: 0 0 0.6rem; }
+  .waiting { padding: 2rem 0; color: var(--glass); }
+  code { font: 0.9em var(--mono); color: var(--linen); }
+
+  @media (max-width: 860px) {
+    .tonight { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
+    .floor { grid-template-columns: 3.4rem minmax(0, 1fr); gap: 0.8rem; padding: 0.8rem; }
+    .nums { gap: 0.9rem 1.1rem; }
+    .ledger { position: static; }
+    .step { grid-template-columns: 1.6rem minmax(0, 1fr); gap: 0.8rem; }
+    .log li { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+    .plate { font-size: 1.7rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
-<header>
-  <h1>HUSH</h1>
-  <div class="sub">
-    Every line below was signed by a flat's agent key and read back off a public Hedera topic.
-    Nothing here is trusted because of where it came from.
+
+<header class="top wrap">
+  <div class="mark">HUSH</div>
+  <h1 class="lede">Neighbours settle noise with money, not complaints.</h1>
+  <p class="says">
+    Every flat in this building has an agent. When someone wants a loud night, the agents it would
+    keep awake price the disturbance themselves, argue the price down, hold the money in escrow,
+    measure the night, and pay out — including the penalty when the host runs over. No landlord,
+    no police, nobody awake for the last part.
+  </p>
+  <div class="where">
+    <span class="live"><span class="dot" id="dot"></span><span id="state">waiting</span></span>
+    <span id="place"></span>
+    <label>night <select id="pick"></select></label>
   </div>
 </header>
-<main>
-  <div class="status">
-    <div>deal<b id="deal">—</b></div>
-    <div>host<b id="host">—</b></div>
-    <div>status<b id="state">—</b></div>
-    <div>messages<b id="count">0</b></div>
-    <div>rejected<b id="drops">0</b></div>
-  </div>
-  <ol id="feed"></ol>
-  <div class="empty" id="empty">Waiting for a deal. Run <code>pnpm demo</code>.</div>
+
+<main class="wrap">
+  <p class="waiting" id="waiting">No deal on the topic yet. Run <code>pnpm demo</code> and this page will fill in.</p>
+
+  <section class="tonight" id="tonight" hidden>
+    <div>
+      <h2>Who is awake
+        <small>Each flat priced tonight from its own owner's situation. That context never left the flat's own agent — only the price and a line it was willing to say out loud.</small>
+      </h2>
+      <div class="floors" id="floors"></div>
+    </div>
+    <aside class="ledger" id="ledger"></aside>
+  </section>
+
+  <section id="course" hidden>
+    <h2>Tonight, in order
+      <small>Six things happened. Each one is a signed message on a public log, and the chain links go to the real transaction.</small>
+    </h2>
+    <div class="steps" id="steps"></div>
+  </section>
+
+  <section id="logsec" hidden style="border-top:0;padding-top:0">
+    <details>
+      <summary id="logsum">The signed log</summary>
+      <ul class="log" id="feed"></ul>
+    </details>
+  </section>
 </main>
-<footer>
-  Readings are simulated for the demo and flow through the identical pipeline; phone microphones give
-  relative, not certified, levels. See the README for what this does and does not claim.
+
+<footer class="wrap">
+  <p id="honest"></p>
+  <p>
+    Noise readings are simulated for the demo and travel through the identical pipeline a phone
+    microphone would use; phone mics give relative, not certified, levels. Hedera testnet and
+    Ethereum Sepolia throughout. The README says what this does and does not claim.
+  </p>
 </footer>
+
 <script type="module">
   const $ = (id) => document.getElementById(id);
-  const money = (n) => (n / 1e6).toFixed(2) + " hUSDC";
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    // Everything on this page arrived off a topic anyone may submit to, so text
+    // is only ever set as text, never parsed as HTML.
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const link = (href, text) => {
+    const a = el("a", null, text);
+    a.href = href;
+    a.rel = "noreferrer";
+    a.target = "_blank";
+    return a;
+  };
+  const money = (n) => (n / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const hhmm = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(+d) ? "?" : d.toISOString().slice(11, 16);
+  };
+  const flat = (name) => String(name ?? "").split(".")[0];
+  // Guardrail details are written for the log in minor units ("total 345000000").
+  // The log keeps them verbatim; the page shows them as money.
+  const humanise = (text) => String(text ?? "").replace(/\b\d{7,}\b/g, (n) => `${money(Number(n))} hUSDC`);
+  const place = (c) => (c === "sepolia" ? "Sepolia" : c === "hedera" ? "Hedera" : String(c));
+  const short = (s) => (String(s).length > 14 ? String(s).slice(0, 8) + "…" + String(s).slice(-4) : String(s));
 
-  /** One readable line per message type. The body is shown raw underneath. */
+  let ctx = { building: null, topicId: null };
+  const hashscan = (kind, id) => `https://hashscan.io/testnet/${kind}/${id}`;
+  const etherscan = (tx) => `https://sepolia.etherscan.io/tx/${tx}`;
+
+  /** One plain-English line per message, for the log. */
   const describe = (m) => {
     const b = m.body ?? {};
     switch (m.type) {
-      case "REQUEST": return `wants ${b.kind} until ${new Date(b.end).toUTCString().slice(17, 22)}, max ${b.maxDb} dB`;
-      case "QUOTE": return `quotes ${money(b.price)} — “${b.reason}”`;
-      case "DECLINE": return `declines — “${b.reason}”`;
-      case "COUNTER": return `counters${b.price != null ? ` at ${money(b.price)}` : ""}`;
-      case "ACCEPT": return `accepts ${money(b.price)}`;
-      case "ESCROWED": return `escrowed ${money(b.amount)} + ${money(b.bond)} bond, schedule ${b.scheduleId}`;
-      case "READING": return `${b.maxDb} dB peak over 30s`;
-      case "VIOLATION": return `${b.rule} — ${b.evidence?.length ?? 0} readings, penalty ${money(b.penalty)}`;
-      case "SETTLED": return (b.payouts ?? []).map((p) => `${p.to} ← ${money(p.amount)} ${p.token} on ${p.chain}`).join(" · ");
-      case "GUARDRAIL": return `${b.rule}: ${b.decision}${b.detail ? ` — ${b.detail}` : ""}`;
-      default: return "";
+      case "REQUEST": return `wants a ${b.kind} until ${hhmm(b.end)}, up to ${b.maxDb} dB`;
+      case "QUOTE": return b.price ? `asks ${money(b.price)} hUSDC — “${b.reason}”` : `asks nothing — “${b.reason}”`;
+      case "DECLINE": return `will not sell — “${b.reason}”`;
+      case "COUNTER": return `offers ${flat(m.to)} ${money(b.price)} hUSDC instead`;
+      case "ACCEPT": return `agrees on ${money(b.price)} hUSDC with ${flat(m.to)}`;
+      case "ESCROWED": return `holds ${money(b.amount)} + ${money(b.bond)} bond in escrow ${b.escrowAccount}`;
+      case "READING": return `${b.maxDb} dB peak, 30 seconds ending ${hhmm(b.windowEnd)}`;
+      case "VIOLATION": return `${b.rule} — ${b.evidence?.length ?? 0} readings as evidence, ${money(b.penalty ?? 0)} hUSDC penalty`;
+      case "SETTLED": return (b.payouts ?? []).map((p) => `${flat(p.to)} ← ${money(p.amount)} ${p.token}`).join(", ");
+      case "GUARDRAIL": return `${b.rule}: ${b.decision} — ${b.detail ?? ""}`;
+      default: return m.type.toLowerCase();
     }
   };
 
+  function render(d, readings) {
+    const ms = d.messages;
+    const deal = d.deal ?? {};
+    const by = (t) => ms.filter((m) => m.type === t);
+    const request = by("REQUEST")[0]?.body ?? {};
+    const quotes = by("QUOTE");
+    const counters = by("COUNTER");
+    const guards = by("GUARDRAIL").map((m) => m.body ?? {});
+    const escrow = by("ESCROWED")[0]?.body ?? null;
+    const violation = by("VIOLATION")[0]?.body ?? null;
+    const settled = by("SETTLED")[0]?.body ?? null;
+    const host = deal.host ?? "";
+
+    /* ── the building ─────────────────────────────────── */
+    const people = new Map();
+    const seat = (name) => {
+      if (!name) return null;
+      if (!people.has(name)) people.set(name, { name, asked: null, agreed: null, paid: null, peak: null, said: null });
+      return people.get(name);
+    };
+    seat(host);
+    for (const q of quotes) {
+      const s = seat(q.from);
+      s.asked = q.body?.price ?? 0;
+      s.said = q.body?.reason ?? null;
+    }
+    for (const a of by("ACCEPT")) {
+      // The host's outbound ACCEPT is the one that binds the deal.
+      if (a.from === host) seat(a.to).agreed = a.body?.price ?? 0;
+    }
+    for (const p of settled?.payouts ?? []) {
+      const s = seat(p.to);
+      s.paid = p.amount;
+      s.token = p.token;
+      s.chain = p.chain;
+      s.tx = p.tx;
+    }
+    for (const r of readings) {
+      const s = seat(r.flat);
+      s.peak = Math.max(s.peak ?? 0, r.max_db);
+    }
+    const owedMax = Math.max(1, ...[...people.values()].map((p) => p.paid ?? p.agreed ?? 0));
+    const order = [...people.values()].sort((a, b) => Number(flat(b.name)) - Number(flat(a.name)));
+
+    $("floors").replaceChildren(...order.map((p) => {
+      const isHost = p.name === host;
+      const owed = p.paid ?? p.agreed ?? p.asked ?? 0;
+      const row = el("div", `floor${isHost ? " host" : ""}${!isHost && !owed ? " dark" : ""}`);
+      row.append(el("div", "plate", flat(p.name)));
+      const pane = el("div", "pane");
+      pane.append(el("div", "role", isHost
+        ? "throwing the party, and paying for it"
+        : owed ? "kept awake, and paid for it" : "asleep through it anyway"));
+      if (p.said) {
+        const said = el("div", "said");
+        said.append(el("q", null, p.said));
+        pane.append(said);
+      }
+      const nums = el("div", "nums");
+      const stat = (label, value, cls) => {
+        const box = el("div", cls);
+        box.append(el("b", null, value), document.createTextNode(label));
+        return box;
+      };
+      if (!isHost) {
+        nums.append(stat("asked", p.asked == null ? "—" : money(p.asked)));
+        // asked → agreed → paid is the whole negotiation, so only collapse the
+        // middle number when haggling did not move it.
+        if (p.agreed != null && p.agreed !== p.asked) nums.append(stat("settled on", money(p.agreed)));
+        if (p.paid != null) nums.append(stat(`paid in ${p.token} on ${place(p.chain)}`, money(p.paid), "owed"));
+        else if (p.agreed != null) nums.append(stat("agreed", money(p.agreed), "owed"));
+      } else if (escrow) {
+        nums.append(stat("escrowed", money(escrow.amount)), stat("bond at stake", money(escrow.bond), violation ? "loud" : null));
+      }
+      if (p.peak != null) nums.append(stat("dB peak at its door", p.peak, p.peak > (request.maxDb ?? 85) ? "loud" : null));
+      pane.append(nums);
+      if (!isHost && p.paid != null && p.agreed != null && p.paid > p.agreed)
+        pane.append(el("div", "note", `${money(p.paid - p.agreed)} of that is its share of the bond the host forfeited.`));
+      const win = el("div", "window");
+      win.style.setProperty("--glow", String(Math.min(1, owed / owedMax)));
+      pane.append(win);
+      if (p.tx) {
+        const c = el("div", "chain");
+        c.append(p.chain === "sepolia" ? link(etherscan(p.tx), "payment on Sepolia") : link(hashscan("schedule", p.tx), "payment on Hedera"));
+        pane.append(c);
+      }
+      row.append(pane);
+      return row;
+    }));
+
+    /* ── ledger ───────────────────────────────────────── */
+    const total = settled ? (settled.payouts ?? []).reduce((s, p) => s + p.amount, 0) : escrow?.amount ?? 0;
+    const bond = escrow?.bond ?? 0;
+    const lost = violation ? bond : 0;
+    const led = $("ledger");
+    led.replaceChildren();
+    led.append(el("h3", null, violation ? "What the night cost the host" : "What the night costs the host"));
+    const big = el("div", "big", money(total + lost));
+    big.append(el("span", null, " hUSDC"));
+    led.append(big);
+    const bar = el("div", "bar");
+    const seg = (cls, v) => { const i = el("i", cls); i.style.flex = String(Math.max(v, 1)); return i; };
+    bar.append(seg("paid", total), lost ? seg("lost", lost) : seg("bond", bond));
+    led.append(bar);
+    const key = el("div", "key");
+    const row = (colour, text) => {
+      const d2 = el("div");
+      const sw = el("em");
+      sw.style.background = colour;
+      d2.append(sw, el("span", null, text));
+      return d2;
+    };
+    key.append(row("var(--mint)", `${money(total)} paid to the neighbours`));
+    key.append(lost
+      ? row("var(--ember)", `${money(lost)} bond forfeited — the party ran past the agreed end`)
+      : row("var(--lamp)", `${money(bond)} bond returned if the deal is kept`));
+    led.append(key);
+    const trust = el("div", "trust");
+    trust.append(document.createTextNode(`${ms.length} signed messages for this night. `));
+    trust.append(document.createTextNode(`${d.dropped.length} messages on this topic were thrown away for a bad signature or shape — the log is public, so anyone can post to it and nothing is trusted for arriving.`));
+    led.append(trust);
+
+    /* ── the night, in order ──────────────────────────── */
+    const g = (rule) => guards.find((x) => x.rule === rule);
+    const denied = guards.find((x) => x.decision === "deny");
+    const human = guards.find((x) => x.decision === "needs-human");
+    const payHedera = (settled?.payouts ?? []).filter((p) => p.chain === "hedera");
+    const paySepolia = (settled?.payouts ?? []).filter((p) => p.chain === "sepolia");
+
+    const steps = [
+      {
+        done: !!request.end,
+        title: `Flat ${flat(host)} asked for the night`,
+        body: () => [`Loud until `, b(hhmm(request.end)), `, up to `, b(`${request.maxDb} dB`), `, with `, b(`${money(request.budget ?? 0)} hUSDC`), ` to spend. The request went to the whole building at once.`],
+        links: [[hashscan("topic", ctx.topicId), "the building's topic"]],
+      },
+      {
+        done: quotes.length > 0,
+        title: `${quotes.length} agents named their price`,
+        body: () => [`Not a fixed tariff: each agent priced its own owner's night. `, ...quotes.flatMap((q, i) => [i ? ", " : "", b(flat(q.from)), q.body?.price ? ` wanted ${money(q.body.price)} hUSDC` : " wanted nothing"]), `. The reasons are public; the situations behind them never left each flat.`],
+      },
+      {
+        done: counters.length > 0 || !!denied,
+        hit: true,
+        title: denied ? "The host's own guardrail refused" : "The host's agent haggled",
+        body: () => {
+          const out = [];
+          if (denied) out.push(`Over budget, so the money never moved: `, b(humanise(denied.detail)), `. `);
+          if (counters.length) {
+            const c = counters[0];
+            out.push(`Its agent countered `, b(flat(c.to)), ` at `, b(`${money(c.body?.price ?? 0)} hUSDC`), `, and that flat's own guardrail checked the offer against its floor before accepting. `);
+          }
+          if (human) out.push(`The agreed total was above the owner's approval cap, so the rule handed the decision back to a human: `, b(humanise(human.detail)), `.`);
+          return out;
+        },
+      },
+      {
+        done: !!escrow,
+        title: "The money went in before the music",
+        body: () => [b(`${money(escrow?.amount ?? 0)} hUSDC`), ` for the neighbours plus a `, b(`${money(escrow?.bond ?? 0)} hUSDC`), ` bond from the host, into an escrow account nobody controls alone. The payout was scheduled the same minute, to fire on its own when the night ends.`],
+        links: escrow ? [[hashscan("account", escrow.escrowAccount), `escrow ${escrow.escrowAccount}`], [hashscan("schedule", escrow.scheduleId), `scheduled payout ${escrow.scheduleId}`]] : [],
+      },
+      {
+        done: readings.length > 0,
+        bad: !!violation,
+        title: violation ? "The party ran over, and the meters said so" : "The night was measured",
+        body: () => {
+          const flats = new Set(readings.map((r) => r.flat)).size;
+          const out = [b(`${readings.length} signed 30-second readings`), ` from ${flats} flats' meters. `];
+          if (violation) out.push(`Still above the agreed level after `, b(hhmm(deal.end_ts)), `, for long enough to break the deal: `, b(violation.rule ?? ""), `, on `, b(`${violation.evidence?.length ?? 0} readings`), ` of evidence. The pending payout was torn up and rewritten with the bond split between the flats that were kept awake.`);
+          else out.push(`Nothing crossed the agreed level.`);
+          return out;
+        },
+      },
+      {
+        done: !!settled,
+        title: "It paid out with nobody online",
+        body: () => {
+          const out = [`The schedule fired by itself — no signature was sent after it was created. `];
+          if (payHedera.length) out.push(b(`${payHedera.length} flats`), ` were paid in hUSDC on Hedera. `);
+          if (paySepolia.length) out.push(`Flat `, b(flat(paySepolia[0].to)), ` had asked in its own ENS record to be paid in `, b(paySepolia[0].token), `, so the payment was swapped on Uniswap and sent on Sepolia.`);
+          return out;
+        },
+        links: (settled?.payouts ?? []).map((p) => p.chain === "sepolia"
+          ? [etherscan(p.tx), `${flat(p.to)} paid in ${p.token}`]
+          : [hashscan("schedule", p.tx), `${flat(p.to)} paid on Hedera`]),
+      },
+    ];
+
+    function b(t) { return el("b", null, t); }
+    $("steps").replaceChildren(...steps.map((s, i) => {
+      const box = el("div", `step ${s.done ? (s.bad ? "bad" : s.hit ? "hit" : "") : "pending"}`);
+      box.append(el("div", "n", String(i + 1)));
+      const col = el("div");
+      col.append(el("h4", null, s.title));
+      const p = el("p");
+      if (s.done) for (const bit of s.body()) p.append(typeof bit === "string" ? document.createTextNode(bit) : bit);
+      else p.append(document.createTextNode("Not yet."));
+      col.append(p);
+      const ls = (s.done && s.links || []).filter(([href]) => href && !href.endsWith("/null"));
+      if (ls.length) {
+        const c = el("div", "chain");
+        for (const [href, text] of ls) c.append(link(href, text));
+        col.append(c);
+      }
+      box.append(col);
+      return box;
+    }));
+
+    /* ── log ──────────────────────────────────────────── */
+    $("logsum").textContent = `The signed log — ${ms.length} messages, every one checked against the sender's own key`;
+    $("feed").replaceChildren(...ms.map((m) => {
+      const li = el("li");
+      li.append(el("div", `kind ${m.type}`, m.type));
+      const line = el("div", "line");
+      line.append(el("b", null, flat(m.from)), document.createTextNode(" "), el("i", null, describe(m)));
+      line.append(el("pre", "raw", JSON.stringify(m.body)));
+      li.append(line);
+      return li;
+    }));
+
+    /* ── chrome ───────────────────────────────────────── */
+    const status = deal.status ?? "open";
+    $("state").textContent = status === "settled" ? "settled, nothing left to do" : `live — ${status}`;
+    $("dot").className = `dot${status === "settled" ? " settled" : ""}`;
+    $("honest").textContent = quotes.some((q) => q.body?.reason)
+      ? "Prices on this page came from each flat's agent. When the language model is unavailable the agent falls back to a published formula, and the demo prints which one priced each quote rather than hiding it."
+      : "";
+    $("waiting").hidden = true;
+    for (const id of ["tonight", "course", "logsec"]) $(id).hidden = false;
+  }
+
   async function tick() {
     try {
+      if (!ctx.topicId) {
+        ctx = await (await fetch("/api/context")).json();
+        const place = $("place");
+        place.replaceChildren();
+        if (ctx.building) {
+          place.append(document.createTextNode(ctx.building + " — "));
+          if (ctx.topicId) place.append(link(hashscan("topic", ctx.topicId), `topic ${ctx.topicId}`));
+        }
+      }
       const deals = await (await fetch("/api/deals")).json();
-      if (!deals.length) return;
-      $("empty").hidden = true;
-      const { dealId } = deals[0];
-      const d = await (await fetch(`/api/deal?id=${encodeURIComponent(dealId)}`)).json();
-      $("deal").textContent = dealId;
-      $("host").textContent = d.deal?.host ?? "—";
-      $("state").textContent = d.deal?.status ?? "—";
-      $("count").textContent = d.messages.length;
-      $("drops").textContent = d.dropped.length;
-      $("feed").replaceChildren(
-        ...d.messages.map((m) => {
-          const li = document.createElement("li");
-          const t = document.createElement("div");
-          t.className = `type ${m.type}`;
-          t.textContent = m.type;
-          const w = document.createElement("div");
-          w.className = "who";
-          // `from` and the body come off a public HCS topic that anyone can
-          // submit to, so nothing here may be parsed as HTML.
-          const who = document.createElement("b");
-          who.textContent = (m.from ?? "").split(".")[0];
-          const what = document.createElement("span");
-          what.textContent = describe(m);
-          w.append(who, " ", what);
-          const pre = document.createElement("pre");
-          pre.textContent = JSON.stringify(m.body);
-          w.append(pre);
-          li.append(t, w);
-          return li;
-        }),
-      );
+      const real = deals.filter((x) => x.messages > 1);
+      if (!real.length) return;
+      const pick = $("pick");
+      if (pick.options.length !== real.length) {
+        pick.replaceChildren(...real.map((x, i) => {
+          const o = el("option", null, `${i === 0 ? "latest — " : ""}flat ${flat(x.host)}, ${x.status}, ${x.messages} messages`);
+          o.value = x.dealId;
+          return o;
+        }));
+      }
+      const id = pick.value || real[0].dealId;
+      const d = await (await fetch(`/api/deal?id=${encodeURIComponent(id)}`)).json();
+      render(d, d.readings ?? []);
     } catch (err) {
       console.error(err);
     }
   }
+  $("pick").addEventListener("change", tick);
   tick();
-  setInterval(tick, 2000);
+  setInterval(tick, 2500);
 </script>
+</html>
