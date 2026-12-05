@@ -136,7 +136,14 @@ export function quietMinutes(start: string, end: string, quiet: FlatProfile["qui
 export function datesSpanned(start: string, end: string, tz: string = DEFAULT_TZ): string[] {
   const dates = new Set<string>();
   const to = Date.parse(end);
-  for (let t = Date.parse(start); t <= to; t += 24 * 60 * MINUTE_MS) dates.add(zoned(t, tz).date);
+  /**
+   * Hourly, not daily. A local day is not always 24 hours: where clocks change
+   * it is 23 or 25, so stepping a fixed 24 hours drifts and can step clean over
+   * a local date. A skipped date is not a cosmetic miss — `hush.dnd` holds the
+   * dates an owner said no to, so the one day that vanishes is a day the agent
+   * would quote on after being told not to.
+   */
+  for (let t = Date.parse(start); t <= to; t += 60 * MINUTE_MS) dates.add(zoned(t, tz).date);
   dates.add(zoned(to, tz).date);
   return [...dates];
 }

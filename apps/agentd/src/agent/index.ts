@@ -230,11 +230,42 @@ async function hostOnQuote(ctx: AgentCtx, msg: Message, rows: readonly MessageRo
   });
 
   if (out.decision.action === "COUNTER") {
-    return out.decision.counters.map((c) => ({
-      kind: "publish" as const,
-      msg: { ...base, type: "COUNTER" as const, to: c.flat, body: { price: c.price } },
-      why: `${budget.rule}: ${budget.detail}`,
-    }));
+    /**
+     * Countering some flats means accepting the rest, and it has to be said out
+     * loud in the same breath. A plan that only sends counters leaves every
+     * other neighbour with no answer at all: they are not negotiating, so they
+     * never speak again, and the host waits for a reply nobody owes it. The
+     * deal then cannot complete — found by running it, not by reading it.
+     *
+     * The bill is re-checked against the prices this actually commits to,
+     * because "counter the expensive ones" is only affordable if the ones left
+     * at their quoted price are counted too.
+     */
+    const countered = new Map(out.decision.counters.map((c) => [c.flat, c.price]));
+    const bill = priced.map((q) => countered.get(q.flat) ?? q.price);
+    const after = guardrails.hostCommitment({ prices: bill, budget: ctx.config.budget, cap: ctx.config.cap });
+    if (after.decision === "deny")
+      return [{ kind: "note", line: `even after countering, ${msg.dealId} is over budget: ${after.detail}` }];
+
+    const moves: Intent[] = priced.map((q) => {
+      const counter = countered.get(q.flat);
+      return counter === undefined
+        ? {
+            kind: "publish" as const,
+            msg: { ...base, type: "ACCEPT" as const, to: q.flat, body: { price: q.price, terms: { endBy: request.end } } },
+            why: `${after.rule}: accepted at its quote`,
+          }
+        : {
+            kind: "publish" as const,
+            msg: { ...base, type: "COUNTER" as const, to: q.flat, body: { price: counter } },
+            why: `${budget.rule}: ${budget.detail}`,
+          };
+    });
+    // An above-cap bill waits for a person before any of it is sent, counters
+    // included: asking a neighbour to drop their price is already a commitment.
+    if (after.decision === "needs-human")
+      return [{ kind: "needs-human", dealId: msg.dealId, detail: after.detail, resume: moves }];
+    return moves;
   }
   if (out.decision.action === "CANCEL")
     return [{ kind: "note", line: `host cancelled ${msg.dealId}: ${out.decision.reason}` }];

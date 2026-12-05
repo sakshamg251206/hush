@@ -271,3 +271,19 @@ describe("a building keeps its own clock", () => {
     expect(n).toBeLessThanOrEqual(10 * 60);
   });
 });
+
+describe("dnd dates survive a clock change", () => {
+  it("does not step over a local date when the day is not 24 hours long", () => {
+    // Europe/London springs forward at 01:00 on 2026-03-29, so that Sunday is
+    // 23 hours long. A fixed 24-hour stride walks straight past it.
+    const dates = datesSpanned("2026-03-28T20:00:00.000Z", "2026-03-30T08:00:00.000Z", "Europe/London");
+    expect(dates).toContain("2026-03-29");
+    expect(dates).toEqual(["2026-03-28", "2026-03-29", "2026-03-30"]);
+  });
+
+  it("an owner who blocked that Sunday is not quoted on it", () => {
+    const blocked = ["2026-03-29"];
+    const spanned = datesSpanned("2026-03-28T20:00:00.000Z", "2026-03-30T08:00:00.000Z", "Europe/London");
+    expect(spanned.some((d) => blocked.includes(d))).toBe(true);
+  });
+});

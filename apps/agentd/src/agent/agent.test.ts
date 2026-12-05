@@ -142,6 +142,26 @@ describe("the host collecting quotes", () => {
     expect(await react(ctxFor("302", { history }), incoming)).toEqual([]);
   });
 
+  it("answers every neighbour when it counters, so none of them is left waiting", async () => {
+    // 225 + 0 + 120 + 90 = 435 against a 300 budget: the host counters the
+    // expensive flats and must still say yes to the rest, or the deal stalls
+    // with nobody owing it a reply.
+    const history = (): MessageRow[] => [
+      row(request),
+      quote("402", 225_000_000),
+      quote("301", 0),
+      quote("502", 120_000_000),
+      quote("201", 90_000_000),
+    ];
+    const out = await react(ctxFor("302", { history }), incoming);
+    const msgs = publishes(out).concat(
+      out.flatMap((i) => (i.kind === "needs-human" ? publishes(i.resume) : [])),
+    );
+    const addressed = new Set(msgs.map((m) => (m as { to?: string }).to));
+    expect(addressed).toEqual(new Set([n("402"), n("301"), n("502"), n("201")]));
+    expect(msgs.every((m) => m.type === "COUNTER" || m.type === "ACCEPT")).toBe(true);
+  });
+
   it("counters instead of committing when the quotes exceed its budget", async () => {
     const history = (): MessageRow[] => [
       row(request),
@@ -151,10 +171,10 @@ describe("the host collecting quotes", () => {
     ];
     const out = await react(ctxFor("302", { history }), incoming);
     const msgs = publishes(out);
-    expect(msgs.length).toBeGreaterThan(0);
-    expect(msgs.every((m) => m.type === "COUNTER")).toBe(true);
-    // 435 is over the 300 budget, so nothing may be accepted at these prices.
-    expect(msgs.some((m) => m.type === "ACCEPT")).toBe(false);
+    expect(msgs.some((m) => m.type === "COUNTER")).toBe(true);
+    // The expensive flats are haggled down; nobody is accepted at 225.
+    const accepted = msgs.filter((m) => m.type === "ACCEPT").map((m) => (m.body as { price: number }).price);
+    expect(Math.max(0, ...accepted)).toBeLessThan(225_000_000);
   });
 
   it("stops for a human when the total is inside the budget but over the cap", async () => {
