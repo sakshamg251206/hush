@@ -123,8 +123,22 @@ export async function react(ctx: AgentCtx, msg: Message): Promise<Intent[]> {
   if (msg.type === "COUNTER" && msg.to === me) return neighbourCounter(ctx, msg, rows);
   if (msg.type === "QUOTE" && msg.to === me && iAmHost) return hostOnQuote(ctx, msg, rows);
   if (msg.type === "ACCEPT" && msg.to === me && iAmHost) return hostMaybeEscrow(ctx, msg.dealId, rows);
-  if (msg.type === "DECLINE" && msg.to === me)
-    return [{ kind: "note", line: `${msg.from} declined: ${(msg.body as { reason: string }).reason}` }];
+  if (msg.type === "DECLINE" && msg.to === me) {
+    const note: Intent = { kind: "note", line: `${msg.from} declined: ${(msg.body as { reason: string }).reason}` };
+    /**
+     * A decline is an answer. `hostOnQuote` waits until every neighbour has
+     * said something before it plans, so if the *last* flat to answer declines
+     * and a decline only writes a note, the host never plans at all and the
+     * deal stalls on the topic for good.
+     *
+     * That is not hypothetical: on the live topic 201 and 402 quoted, 302 and
+     * 502 declined, 502 answered last, and deal hush-1796478689785 simply
+     * stopped — four agents had spoken and the host never replied to any of
+     * them. The planner already handles a shorter list of quotes; it was only
+     * never reached.
+     */
+    return iAmHost ? [note, ...(await hostOnQuote(ctx, msg, rows))] : [note];
+  }
   // Past the handshake: these three are how a funded deal reaches an end.
   if (msg.type === "READING") return neighbourWatch(ctx, msg.dealId, rows);
   if (msg.type === "VIOLATION" && iAmHost) return hostRecompute(ctx, msg, rows);

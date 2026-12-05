@@ -142,6 +142,34 @@ describe("the host collecting quotes", () => {
     expect(await react(ctxFor("302", { history }), incoming)).toEqual([]);
   });
 
+  /**
+   * hush-1796478689785 on the live topic: 201 and 402 quoted, 302 and 502
+   * declined, 502 answered last, and the host never replied to anybody. A
+   * decline is an answer; it has to be able to complete the round.
+   */
+  it("plans when the last neighbour to answer declines", async () => {
+    const decline = signed({ v: 1, type: "DECLINE", dealId: DEAL, from: n("502"), to: n("302"), ts, body: { reason: "no" } });
+    const history = (): MessageRow[] => [
+      row(request),
+      quote("402", 150_000_000),
+      quote("201", 0),
+      row({ v: 1, type: "DECLINE", dealId: DEAL, from: n("301"), to: n("302"), ts, body: { reason: "no" } }),
+      row(decline),
+    ];
+    const msgs = publishes(await react(ctxFor("302", { history }), decline));
+    expect(msgs.length).toBeGreaterThan(0);
+    // The two flats that declined are not party to the deal and are not answered.
+    const addressed = new Set(msgs.map((m) => (m as { to?: string }).to));
+    expect(addressed).toEqual(new Set([n("402"), n("201")]));
+  });
+
+  it("a neighbour that is not the host still only notes a decline", async () => {
+    const decline = signed({ v: 1, type: "DECLINE", dealId: DEAL, from: n("502"), to: n("402"), ts, body: { reason: "no" } });
+    const out = await react(ctxFor("402", { history: () => [row(request), row(decline)] }), decline);
+    expect(publishes(out)).toEqual([]);
+    expect(out.every((i) => i.kind === "note")).toBe(true);
+  });
+
   it("answers every neighbour when it counters, so none of them is left waiting", async () => {
     // 225 + 0 + 120 + 90 = 435 against a 300 budget: the host counters the
     // expensive flats and must still say yes to the rest, or the deal stalls
