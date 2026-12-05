@@ -448,3 +448,55 @@ ACCEPT, so neighbours really are parties); the bus's agent-cache TTL and refresh
 `detectViolation`'s two-reporter requirement; `shareBond`'s exact-remainder split; `poolKey`'s
 lowercase ordering; `amountOutMinimum`'s refusal to ever return 0; `fetchMessages`' pagination; and
 `claude-sonnet-5-5` being present on the configured key, so the LLM path's only blocker is credit.
+
+---
+
+## 7. `agentd` — the agents actually run (2026-12-05, branch `agentd`)
+
+Until now `apps/agentd` was a library: `index.ts` was five re-exports and every behaviour the
+architecture diagram attributed to "one process hosting N flat agents" actually lived in
+`scripts/demo-run.ts`, top to bottom, one deal, waits compressed, approval auto-clicked, owners'
+private situations hardcoded as string literals. The protocol was real; the agent was not.
+
+**Shape.** `agent/index.ts` is a pure `react(ctx, msg) -> Intent[]`: it decides, it never acts.
+`daemon.ts` performs the intents — publish, fund, hold for a human, log. Everything irreversible is
+on one side of that line, which is why a whole negotiation can be tested against a list of rows with
+no chain, no keys and no network (21 tests), and why a restarted agent behaves identically: the rows
+come from HCS, not from memory.
+
+**Owner context left the source tree.** `config/flats/<label>.json`, gitignored, one file per flat.
+A budget and a cap are private instructions to your own agent; a floor is a public price other
+agents must read before they negotiate, so it stays in ENS. `402.example.json` is committed, the
+real ones never are.
+
+### Three things only running it could find
+
+**7a. Quiet hours had no timezone.** `quietMinutes` read UTC hours, so `hush.quiet` of
+`"23:00-08:00"` on a building in India was evaluated as if 23:00 IST were 17:30. The first live run
+of `agentd` priced a genuine 23:30 party at **zero for all four neighbours** — `total 0 / budget
+300000000`. Not a rounding error: a whole building silently giving its nights away. `demo-run.ts`
+had hidden this by deriving its window from UTC. Fixed with `zoned()` over `Intl` (stdlib, knows DST
+history), a `tz` field inside `hush.rules`, validated against the runtime's zone database so a typo
+fails at the record rather than becoming a free party. Written on chain:
+`0xb4998817fdaea328440d4931720c73e92e7571e5d2f1f413140fd333e104102a`. Default stays `UTC` so records
+written before this keep their old meaning instead of shifting under us.
+
+**7b. Countering stalled the deal.** The host countered the expensive flats and said nothing to the
+rest — who were not negotiating, so they never spoke again, and the host waited for a reply nobody
+owed it. Deadlock, invisible in the scripted demo because the script moved on regardless. A counter
+round now answers *every* neighbour, and the bill is re-checked against what it actually commits to.
+
+**7c. A host trusted the price in someone else's message.** `hostMaybeEscrow` read the amount to
+escrow from the neighbour's ACCEPT. A neighbour writes that field itself, so any flat could accept
+at a number nobody offered and the host's agent would fund it. The host now reads its own outbound
+ACCEPT or COUNTER; a neighbour's reply must agree or the deal is not funded. Found by the commit
+review, with two more in the same pass: an agent would act as host on a deal it never opened, and
+counted QUOTEs from names outside the building toward "everyone has answered".
+
+### Not done yet
+
+- `escrow` is an intent the daemon declines to perform: an agreed deal is announced and held.
+  Deciding which process may spend is a separate decision from deciding what the agents conclude.
+- Approvals arrive on stdin (`approve <dealId>`). The rule is what matters and it is tested; a
+  phone notification is the same decision from a better place.
+- Meter, violation and settlement still only run inside `demo-run.ts`.
