@@ -37,7 +37,9 @@ so it is the one that drives Uniswap), or **after 01:15** for the biggest bill �
 charge. `docs/RUNBOOK.md` has the per-flat table.
 
 **The rate limit will bite you.** One REQUEST per flat per hour, counted off the topic — rehearsing
-burns it. Rotate the host flat between takes: 502, then 302, then 201.
+burns it. Rotate the host flat between takes: 302, then 502, then 201 — never 402, which is the flat
+that must *charge* for the Uniswap leg to fire. Whichever you host from, `pnpm claim --list` must
+already show your wallet as its owner.
 
 Open these tabs in this order so you never type a URL on camera:
 
