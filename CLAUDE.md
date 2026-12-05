@@ -123,6 +123,7 @@ Use namespaced keys. Values are strings; JSON where noted.
 | `hush.payout` | `{"chain":"sepolia","token":"ETH"}` or `{"chain":"hedera","token":"USDC"}` | Payout preference — drives Uniswap |
 | `hush.endpoint` | `hcs://0.0.789/402` | Where to reach this agent |
 | `hush.rep` | `{"deals":7,"kept":7,"violations":0}` | Updated by the agent after each settlement |
+| `hush.owner` | `0xOwnerWallet` | **Optional.** The wallet that may *instruct* this agent — ask for a night, approve a held deal. Distinct from `hush.agent`, which may *speak* for the flat. A flat without one cannot be hosted from; there is no fallback to network position. Written by `pnpm claim <flat> <wallet>` with the building owner's key, so an agent cannot appoint its own owner |
 | `description`, `avatar` | — | Standard records for a human-friendly profile |
 
 Building name records (live: **`hush-skyline.eth`**): `hush.topic` (HCS topic ID), `hush.rules` (building defaults: max dB, hard curfew), `hush.flats` = comma-separated **bare labels**, e.g. `"402,302,301,502,201"`, validated as ENS labels on read so a tampered record cannot point an agent outside the building.
@@ -237,7 +238,38 @@ that executed unattended), ENSv2 (`hush-skyline.eth`, 5 flats, agent-key record 
 **The product does not exist yet.** Everything above is plumbing that works. What remains is the part
 judges actually see.
 
-### Status at 03:30 IST Dec 5 — 1 through 4 are done
+### Status at 19:00 IST Dec 5 — the product exists
+
+`pnpm agentd` is HUSH: five agents on the live topic, serving the page that drives them, in one
+process. A person connects the wallet that ENS says owns their flat, asks for a night, and the
+agents negotiate it, hold the money and schedule the payout. Proven on the live testnets tonight
+(`docs/DECISIONS.md` §8). 290 tests, typecheck clean.
+
+- [x] **Real party creation** — `daemon.request()` publishes a signed REQUEST; the agents answer it
+      because it arrived. No "start the demo" branch anywhere.
+- [x] **Real authorisation** — `hush.owner`, a new ENS record: the wallet that may *instruct* a
+      flat, distinct from `hush.agent`, which may *speak* for it. `personal_sign`, no gas, no key in
+      the browser, checked against Sepolia at sign-in.
+- [x] **Real approval** — `/api/approve` releases exactly the intents the guardrail held; declining
+      moves nothing. The agent cannot approve its own request: the authorising key is the owner's
+      wallet and is not on this machine.
+- [x] **The budget typed into the form binds** — `min(config.budget, REQUEST.budget)`, read off the
+      host's own REQUEST so a restart computes the same limit.
+- [x] **§6's rate limit is live** — one night per flat per hour, counted off the topic.
+- [x] **The deal tail is in the daemon** — READING → VIOLATION (by the kept-awake neighbour, from
+      its own evidence) → re-split (host, after re-deriving the verdict) → Uniswap leg → SETTLED →
+      each agent's own `hush.rep`. This existed only in `demo-run.ts` before.
+- [x] **The agents actually think** — the Anthropic account has no credit and `/v1/models` did not
+      care, so every price in every earlier run came from the §5.1 formula while `check-env` said the
+      key worked. Both now probe a real completion; the Groq key already in `.env` works.
+- [ ] **The tail has not fired on the live path.** It needs a window inside a flat's real quiet
+      hours — after 23:00 IST on this building. `docs/RUNBOOK.md` is the exact sequence.
+- [ ] **The UI is unverified in a browser.** Serves 200, scripts parse, every endpoint it calls
+      exists, CSRF and session checks proven by curl. Nobody has clicked it.
+- [ ] **Record the video and submit.** Still the only unrecoverable item.
+- [ ] **Uniswap Developer Feedback Form** — `FEEDBACK.md` exists, the form is separate and unticked.
+
+### Earlier status at 03:30 IST Dec 5 — 1 through 4 are done
 
 - [x] **1. `demo-run.ts`** — passes end to end on the live testnets, three runs in a row, every
       transaction linked. Fixing it found two real bugs: ENS `hush.floor` is whole USDC while every
@@ -298,8 +330,11 @@ each decision and warns when none came from the API, so this is visible rather t
   tell the two apart, which is the point.
 - **No reverse flow, no recurring deals, no reputation-weighted quotes, no multi-building.** All
   stretch; all out.
-- **No approve-above-cap UI.** The guardrail returns `needs-human` and the demo script auto-approves
-  with a printed line saying a human would decide here. The *rule* is what matters and it is tested.
+- ~~**No approve-above-cap UI.**~~ **Un-cut on Dec 5 evening.** The guardrail's `needs-human` now
+  stops the deal, persists the prepared intents, and the page asks the owner — who approves or
+  refuses with the wallet ENS names in `hush.owner`. Approving publishes exactly what was held, not
+  a fresh decision computed from whatever the world looks like by then. `demo-run.ts` still
+  auto-approves with a printed line, because it is a script with nobody to ask.
 - **One building, five flats, one deal** in the demo. Narrowing the story is not a weakness.
 - The 0.02 ETH stranded in the abandoned 0.30% pool stays stranded.
 

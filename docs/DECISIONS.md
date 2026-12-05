@@ -536,3 +536,153 @@ sent, so a failure mid-way still says where to look. A stuck deal is an operator
 escrow is a lost balance.
 
 Both versions were caught by the commit review, not by me.
+
+---
+
+## 8. The front door (2026-12-05 evening, branch `agentd`)
+
+HUSH had a dashboard that could replay a night and a daemon that could hold one, and no way to get
+from the first to the second. The only code that could *start* a deal was `scripts/demo-run.ts`.
+Everything below came out of closing that, and most of it came out of running it rather than reading
+it.
+
+### 8a. One process, not two
+
+`apps/web/server.ts` is now `startWeb({ store, bus, control })`, called from inside
+`scripts/agentd.ts`. `pnpm web` is an alias for `pnpm agentd`.
+
+Two processes each replayed the whole topic into their own `:memory:` cache, and only one of them
+held the keys. The browser needs the same cache the agents decide from, and the only code that may
+move money was already in the daemon. Keeping them apart is what produced two products — a demo and
+a daemon — where the README described the union of both.
+
+### 8b. `hush.owner` — a second ENS permission
+
+| record | holds | may |
+|---|---|---|
+| `hush.agent` | an EVM key on the agent host | *speak* for the flat: sign bus messages, write `hush.rep` |
+| `hush.owner` | a person's wallet | *instruct* the flat: ask for a night, approve a held deal |
+
+Added as an **optional** record, so flats registered before it existed still parse — but a flat with
+no `hush.owner` cannot be hosted from at all. There is no fallback to "you reached the port".
+
+Sign-in is a `personal_sign` over a nonce challenge; the server recovers the address and compares it
+against the record resolved from Sepolia at that moment. No gas, no transaction, no key in the
+browser. `pnpm claim <flat> <wallet>` writes it, signed by the building owner's key — the agents'
+grants are narrowed to `hush.rep`, so **an agent cannot appoint its own owner**, which is the point.
+
+Written for all five flats: `pnpm claim --list` shows them.
+
+### 8c. The published budget binds
+
+§4.2 always had `budget` in the REQUEST body. The host's limit is now
+`min(config.budget, request.budget)`, read back off the host's **own REQUEST** rather than held in
+memory — so a restarted daemon and any neighbour replaying the topic compute the same limit.
+
+Writing it exposed a bug in the first version: the planner was handed the standing budget while the
+guardrail enforced the lower one, so the agent planned to accept every quote and was then refused by
+its own rule. A deal that dies in a note instead of a counter-offer, for no reason the neighbours can
+see. The planner is told the limit that will actually be enforced.
+
+### 8d. §6's rate limit finally guards something
+
+`guardrails.requestRate` was written and unit-tested months before anything could create a REQUEST.
+It is enforced in `daemon.request()`, counting that host's REQUESTs **off the topic**, so a restart
+does not hand anybody a fresh hour — proven by it refusing a test run across a restart tonight.
+
+It also keeps a per-flat in-memory "asked at", because the topic lags by a poll interval: two
+requests a second apart both look back at a log where neither has appeared yet, and both were
+allowed. HCS stays the source of truth for history; the map closes the few seconds in which it
+cannot yet have the answer.
+
+### 8e. The tail of a deal, in the daemon
+
+Three reactions, all decisions over rows from the public log, so the verdict a neighbour reaches, the
+verdict the host re-derives and the verdict a judge replaying the topic reaches are the same verdict
+by construction:
+
+- **READING → VIOLATION**, published by a kept-awake neighbour whose *own* signed readings are part
+  of the evidence. Not the host (nobody believes a host reporting its own offence) and not a
+  bystander (not a witness).
+- **VIOLATION → recompute**, by the host, after **re-deriving the verdict from the readings**. A
+  neighbour who could make a host forfeit a bond by merely asserting a violation would be a
+  neighbour worth bribing.
+- **SETTLED → `hush.rep`**, each agent writing its own and only its own. The shared-resolver grant
+  would let an agent write a neighbour's reputation; this declines to even though the chain allows
+  it.
+
+Plus a watcher per funded deal: wait for the schedule to execute, pay the Sepolia leg, publish
+`SETTLED`. **It is in memory.** A restart mid-party loses the receipt, not the money — the schedule
+fires regardless. The daemon lists deals in that state on boot rather than pretending otherwise.
+
+### 8f. Found by running it
+
+1. **An agent ignored its own messages off the topic.** Correct for not looping on your own quotes;
+   exactly wrong for a meter, where "my microphone just heard something" is the most natural trigger
+   there is. Three message types are triggers rather than echoes now, each safe because what it
+   leads to is already guarded by something on the log.
+2. **A night everyone prices at zero created an escrow account to hold nothing** and then failed
+   `settlementSums` as "no payouts and no refund" — *after* the account creation was paid for. Every
+   flat quoting zero is the right answer to a Tuesday afternoon. Nothing to hold means nothing to
+   schedule and nothing to settle, and it says so.
+3. **Invented evidence.** A READING's envelope `ts` is checked against consensus time by the
+   protocol, but `windowStart` is just a number in the body — a flat holding its own key could sign a
+   reading now describing three in the morning and have a host penalised for a window that never
+   happened. A window cannot start after the message reporting it was written. Adding the filter
+   broke four of my own tests, whose fixtures signed readings hours before the windows they
+   described; the fixtures were what was unrealistic.
+4. **Reputation answered to the accusation, not the evidence.** A party to a deal can get a
+   VIOLATION onto the log, and the host already refused to re-split on one the readings did not
+   support — so a neighbour could blacken a host's public record for free on a claim this same code
+   declined to act on. Both now read the same `verdict()`.
+5. **I leaked the private owner context.** `/api/flats` served `owner.context` — "exam Sunday",
+   "works nights" — to anyone who could open the page, for one commit. §13's entire privacy claim is
+   that a neighbour's situation stays private while its price is public. `pnpm smoke:web` has a
+   regression check for it.
+6. **I broke the meter page.** `/api/flats` changed shape and `meter.html` consumed the old one.
+
+### 8g. A brain is only working if it answers a question
+
+Every price in every live run came from the §5.1 formula. `check-env` said `ANTHROPIC_API_KEY
+works`, and the daemon said `priced by fallback`, and both were telling the truth about different
+questions: the key is valid, **the account has no credit**, and `/v1/models` does not care.
+`if (apiKey)` is not a health check.
+
+The log line now says *why* it fell back, and that one change found it in a single run. Four things
+followed:
+
+- The daemon picks a provider that **answers** — one six-token completion per candidate at boot.
+- `check-env` probes a real completion, on **every** configured provider instead of stopping at the
+  first key. That is why the working Groq key sitting in `.env` had never been tried.
+- `max_tokens` 512 was enough for the answer and not for the thinking: `gpt-oss` returns reasoning
+  separately and ran out of budget before writing content, arriving as `no JSON object in reply: `
+  with nothing after the colon. The answer is ~30 tokens; the budget is 1200.
+- `GROQ_API_KEY` is recognised on its own rather than copied into `HUSH_LLM_KEY`. A copied secret is
+  one you can rotate in the wrong place and never notice, and the only symptom is the word
+  "fallback". The endpoint was verified with a models listing *and* a chat completion; the model id
+  stays explicit because ids get renamed.
+
+**Verified brain:** `https://api.groq.com/openai/v1`, `qwen/qwen3.8-27b`. `pnpm smoke:brain` gets ten
+model decisions, every reason shareable, none leaking owner context, and 301 *declining* a night the
+formula would have sold for nothing.
+
+Groq's per-model TPM limit (8,000 on `gpt-oss-120b`) is reached when five agents price the same
+request in one round; the quote then falls back with the 429 printed. Not fixed — the honest display
+of it is the mitigation.
+
+### 8h. Evidence from the live run
+
+Deal `hush-1796476191344`, asked for through the HTTP front door with a wallet signature checked
+against ENS:
+
+| | |
+|---|---|
+| REQUEST | seq 631, signed by `502`'s agent key |
+| quotes | `402` 150 hUSDC, `302` 60 hUSDC (window inside *their* quiet hours); `301` and `201` zero |
+| escrow | [`0.0.11745946`](https://hashscan.io/testnet/account/0.0.11745946), 315 hUSDC = 210 prices + 105 bond |
+| schedule | [`0.0.11745947`](https://hashscan.io/testnet/schedule/0.0.11745947), `waitForExpiry`, fires at the agreed end + grace |
+
+**Still unrun on the live path:** the daemon's own violation → re-split → Uniswap → `SETTLED` →
+`hush.rep` tail. The code is there and unit-tested; the one real swap on chain was made by
+`demo-run.ts`. It needs a window inside a flat's genuine quiet hours, which on this building means
+after 23:00 in `Asia/Kolkata`. See `docs/RUNBOOK.md`.
