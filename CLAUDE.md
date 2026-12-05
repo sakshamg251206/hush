@@ -268,7 +268,10 @@ agents negotiate it, hold the money and schedule the payout. Proven on the live 
       violation, the schedule was deleted and replaced with the bond re-split, it executed at expiry
       with nobody online, and 225 hUSDC became ETH on Uniswap v4 for the flat whose ENS record asked
       for it. Finding it took three attempts and turned up four real bugs (§9a–9d), all fixed and
-      tested. Still owed: 402's own reputation write, which §9c was blocking.
+      tested. 402's own reputation write, which §9c was blocking, landed on a second live night at
+      04:34 — deal `hush-1796509657781`, a kept deal: escrow `0.0.11752712`, schedule `0.0.11752714`
+      executed unattended, the Uniswap leg fired, and all three party flats wrote their own
+      `hush.rep`. Nothing is owed on the deal path now.
 - [ ] **The UI is unverified by a human in a browser.** Driven end to end over the DevTools Protocol
       — sign-in, the form, the meter's microphone path — but nobody has clicked it.
 - [ ] **Record the video and submit.** Still the only unrecoverable item.

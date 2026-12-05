@@ -748,9 +748,16 @@ demanded before funding anything — while terms come only from messages the **h
 
 ### What this run still did not show
 
-- **402 never wrote its reputation**, for 9c, which was found by this run and fixed after it. The fix
-  has tests that fail without it, but no live night of its own yet.
-- **The above-cap hold did not appear**, because 210 hUSDC fits under 502's 250 cap. It is proven
+- ~~**402 never wrote its reputation**~~, for 9c, which was found by this run and fixed after it.
+  **Closed at 04:34 IST** by deal `hush-1796509657781`, a kept night on the same live path: 301 and
+  402 quoted, 502 accepted both at 150 hUSDC, escrow `0.0.11752712`, schedule `0.0.11752714`
+  executed unattended, 150 hUSDC swapped to ETH
+  (`0x1e7210936da6380aad59b9b2dd9ae16ce939982117aa9d8c57b5cd8085f523de`), and **402 wrote its own
+  `hush.rep`** (`0x5569eb427883688f9405ea78c4d370c46a982b7a8348cb717092973f8d28f5cf`) alongside 301
+  and 502. No violation in that run — nobody fed the meter — so it is the kept-deal counterpart to
+  §9's broken one, and the two together exercise both halves of `settle/`.
+- **The above-cap hold did not appear** in either run, because 210 and 150 hUSDC both fit under
+  502's 250 cap. It is proven
   separately: deal `hush-1796479461552` agreed 270 against a 300 budget and a 250 cap, the host
   prepared the commitment, published nothing, and waited for an owner who never came. Nothing moved.
   Which is the point of it — but a hold that is never released is only half the demonstration.

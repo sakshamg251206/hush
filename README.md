@@ -78,11 +78,23 @@ Nobody drove it but the person who asked for the night. Read down the sequence n
 Two flats on the same corridor priced the same hour at 510 and 60, and the host haggled one of them
 to its published floor. That spread is the product.
 
-**Two things that run did not do, and one it got wrong.** 402 never wrote its reputation, because a
-flat that accepted the host's *counter* was not counted as party to its own deal — found by this run,
-fixed, and covered by tests, but the fix has not yet had a full live night of its own. And the
-above-cap approval hold did not appear, because 210 hUSDC fits under 502's 250 cap; the hold is
-proven separately, below.
+**What that run got wrong, and the run that fixed it.** 402 never wrote its reputation, because a
+flat that accepted the host's *counter* was not counted as party to its own deal. Fixed, and then
+proven on a second live night — deal `hush-1796509657781`, 04:34 IST: 201 and 302 declined, 301 and
+402 quoted, 502 accepted both at 150 hUSDC total, escrow
+[`0.0.11752712`](https://hashscan.io/testnet/account/0.0.11752712) held 225 with the bond, schedule
+[`0.0.11752714`](https://hashscan.io/testnet/schedule/0.0.11752714) executed 15 minutes later with
+nobody signing, 150 hUSDC became ETH on
+[Uniswap v4](https://sepolia.etherscan.io/tx/0x1e7210936da6380aad59b9b2dd9ae16ce939982117aa9d8c57b5cd8085f523de),
+and all three flats wrote their own reputations —
+[301](https://sepolia.etherscan.io/tx/0xbbfbbf3ce9284d0c25e55443cbeb010b30b508784725ee91b613b6311e3ee9f4),
+[402](https://sepolia.etherscan.io/tx/0x5569eb427883688f9405ea78c4d370c46a982b7a8348cb717092973f8d28f5cf),
+[502](https://sepolia.etherscan.io/tx/0x06e543f022038d4392f6d2efc4ff77251d9b7e29c5ae146c2b67775015098c5c),
+whose record still carries the violation from the night before. Nobody made noise during that one, so
+it is the kept-deal path; the 02:03 run is the broken-deal path. Between them they cover both.
+
+The **above-cap approval hold** appears in neither, because 210 and 150 hUSDC both fit under 502's
+250 cap. It is proven separately, below.
 
 ### The pieces, each on its own
 
