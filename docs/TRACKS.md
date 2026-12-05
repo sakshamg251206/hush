@@ -154,12 +154,16 @@ different permissions — who may *instruct* a flat (`hush.owner`) and who may *
 | Official Developer Feedback Form | **NOT DONE** | — | **Owed by a human.** Needs the form URL from the prize page, which 403s. This is the cheapest unclaimed point in the whole submission |
 | README links to implementation + txs | **yes** | README "It is actually live" table | — |
 
-**The one swap is real but it is one swap, made by the script.** The daemon now contains the same
-leg (`paySepolia` in `scripts/agentd.ts`) and it has **not yet fired on the live path**, because
-doing so needs a settled deal whose recipient asks for Sepolia — which is a window inside 402's
-quiet hours. Until that run happens, the honest sentence is: *the swap code is proven on chain, and
-proven from the script; the daemon's copy of that call is code-reviewed and unrun.* Do not claim
-otherwise.
+**The daemon's own swap has now fired on the live path.** Deal `hush-1796502437673`, 6 Dec 2026:
+the penalty settlement executed at expiry with nobody online, `paySepolia` in `scripts/agentd.ts`
+quoted 225 hUSDC, swapped it on Uniswap v4 and sent 0.002235 ETH to the address re-resolved from
+`402.hush-skyline.eth` — [tx `0xf91cfe08`](https://sepolia.etherscan.io/tx/0xf91cfe08afffd5562c66cbd40802bbf19d5e3110d5d8bbec5db912c1f62b240c),
+receipt on the topic at seq 3638. Nothing about the swap is scripted any more: it was reached by a
+person asking for a night in a browser.
+
+The honest limits still worth saying out loud: it is **one pool we deployed ourselves**, hUSDC is our
+own faucet token so its price (1 ETH = 1,000,000 hUSDC) is arbitrary, and the cross-chain hop goes
+through the HUSH treasury rather than a bridge.
 
 ### Hedera — "Smartest DeFi Agent" (title unverified)
 

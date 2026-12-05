@@ -262,10 +262,15 @@ agents negotiate it, hold the money and schedule the payout. Proven on the live 
 - [x] **The agents actually think** — the Anthropic account has no credit and `/v1/models` did not
       care, so every price in every earlier run came from the §5.1 formula while `check-env` said the
       key worked. Both now probe a real completion; the Groq key already in `.env` works.
-- [ ] **The tail has not fired on the live path.** It needs a window inside a flat's real quiet
-      hours — after 23:00 IST on this building. `docs/RUNBOOK.md` is the exact sequence.
-- [ ] **The UI is unverified in a browser.** Serves 200, scripts parse, every endpoint it calls
-      exists, CSRF and session checks proven by curl. Nobody has clicked it.
+- [x] **The tail has fired on the live path** (6 Dec, 02:03 IST — `docs/DECISIONS.md` §9). Deal
+      `hush-1796502437673`: a wallet asked for a night, 402 quoted 510 and was countered to its 150
+      floor, 315 hUSDC was escrowed, two meters reported 97 dB against 70, 302 published the
+      violation, the schedule was deleted and replaced with the bond re-split, it executed at expiry
+      with nobody online, and 225 hUSDC became ETH on Uniswap v4 for the flat whose ENS record asked
+      for it. Finding it took three attempts and turned up four real bugs (§9a–9d), all fixed and
+      tested. Still owed: 402's own reputation write, which §9c was blocking.
+- [ ] **The UI is unverified by a human in a browser.** Driven end to end over the DevTools Protocol
+      — sign-in, the form, the meter's microphone path — but nobody has clicked it.
 - [ ] **Record the video and submit.** Still the only unrecoverable item.
 - [ ] **Uniswap Developer Feedback Form** — `FEEDBACK.md` exists, the form is separate and unticked.
 

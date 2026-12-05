@@ -686,3 +686,74 @@ against ENS:
 `hush.rep` tail. The code is there and unit-tested; the one real swap on chain was made by
 `demo-run.ts`. It needs a window inside a flat's genuine quiet hours, which on this building means
 after 23:00 in `Asia/Kolkata`. See `docs/RUNBOOK.md`.
+
+---
+
+## 9. The whole night, live, and the four bugs it found (2026-12-06, 02:03 IST)
+
+Everything before this was proven in pieces. This is the first time the daemon carried one deal from
+a person's question to a settled receipt without a script, and the first time the owed tail —
+violation, re-split, cross-chain payout, reputation — ran on the live topic.
+
+**Deal `hush-1796502437673`**, topic `0.0.11733955`, window 02:03–02:11 IST:
+
+| | |
+|---|---|
+| asked by | `0xb963…186c`, the wallet `hush.owner` names for 502, via `personal_sign` — seq 3620 |
+| declined | 201, 301 — the window is outside the quiet hours they publish (seq 3621, 3622) |
+| quoted | 302 at 60 hUSDC (seq 3623); 402 at **510** (seq 3624), priced by the model |
+| haggled | host accepted 302, **countered 402 to 150** (seq 3626), 402 accepted at exactly its published floor (seq 3627) |
+| escrowed | `0.0.11751390`, 315 hUSDC = 210 prices + 105 bond; schedule `0.0.11751391`, `waitForExpiry` (seq 3628) |
+| measured | eight signed readings from two meters, 97 dB against 70 agreed (seq 3629–3634, 3636, 3637) |
+| accused | one VIOLATION, by 302, three consecutive windows of its own evidence (seq 3635) |
+| re-split | `0.0.11751391` deleted (SUCCESS), `0.0.11751457` created: 402 → 225, 302 → 90 |
+| settled | executed at `1796502931.006827304` — **nobody signed anything at expiry** |
+| swapped | 225 hUSDC → 2234986557723 wei on Uniswap v4, to the address re-resolved from 402's name: `0xf91cfe08…` |
+| receipted | SETTLED at seq 3638, both legs, both ids |
+| reputation | 302 `0xe6cb8e33…`, 502 `0x4eaef938…` — each written by that flat's own agent key |
+
+### Why it took three attempts
+
+Two earlier runs that evening failed, and both failures were real bugs rather than bad luck.
+
+**9a. A deal stalled forever when the last neighbour to answer declined.** `hostOnQuote` waits until
+every neighbour has said something before it plans, and a DECLINE only wrote a log line. Deal
+`hush-1796478689785`: 201 and 402 quoted, 302 and 502 declined, 502 answered last — four agents had
+spoken and the host never replied to any of them. A decline is an answer; it now completes the
+round. The planner already coped with a shorter list of quotes, it was simply never reached.
+
+**9b. The same accusation was published twice.** Earlier on this topic 402 posted VIOLATION at seq
+892 *and* 893. Two READINGs delivered in one mirror-node batch each decided from a cache that could
+not yet show the other's VIOLATION — the same race as the request rate limit, and the same fix: a
+note of what this process has sent, taken inside the serialised section, marked before the
+submission and dropped again if it fails. The store had always rejected the duplicate on the read
+side (`drops {authorisation: 1}` on replay), so the damage was a second public accusation rather
+than a second penalty. It fired correctly during the successful run: *"VIOLATION for
+hush-1796502437673 is already on the topic — not sending a second"*.
+
+**9c. A flat that accepted the host's counter was not party to its own deal.** `agreed()` read only
+the host's ACCEPTs, so a flat the host *countered* — the whole interesting branch of the negotiation
+— was invisible to the evidence rule. In this very run 402 was paid 225 hUSDC and yet could not
+report a breach of the night it had been paid for, its meter was not evidence, and it never wrote
+its reputation. Had 402 been the only flat charging, the night could not have been policed at all.
+`hostMaybeEscrow` had always had this right; who is paid and who is a witness are now read from the
+same rule.
+
+**9d. And then the counterparty could write the contract.** Fixing 9c by pooling both sides' ACCEPTs
+meant the agreed `end` could come from a *neighbour's* ACCEPT, where `terms.endBy` is attacker-
+controlled and the latest end wins: one flat could push the end a week out and the past-end rule
+could never fire again. Membership and terms are different questions. Membership now comes from
+either side's acceptance — and only when the price matches the offer, as `hostMaybeEscrow` already
+demanded before funding anything — while terms come only from messages the **host** signed.
+
+### What this run still did not show
+
+- **402 never wrote its reputation**, for 9c, which was found by this run and fixed after it. The fix
+  has tests that fail without it, but no live night of its own yet.
+- **The above-cap hold did not appear**, because 210 hUSDC fits under 502's 250 cap. It is proven
+  separately: deal `hush-1796479461552` agreed 270 against a 300 budget and a 250 cap, the host
+  prepared the commitment, published nothing, and waited for an owner who never came. Nothing moved.
+  Which is the point of it — but a hold that is never released is only half the demonstration.
+- **Restart recovery is still not built.** `hush-1796479461552`'s hold died with its process, and two
+  older funded deals still owe a cross-chain leg that no process will now re-derive. Both are
+  disclosed rather than fixed; the schedules themselves fire regardless.
