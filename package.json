@@ -6,7 +6,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.scripts.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "check-env": "tsx scripts/check-env.ts",

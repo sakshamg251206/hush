@@ -63,5 +63,38 @@ else {
   }
 }
 
+// --- ENS records agree with the Hedera accounts -------------------------------
+/**
+ * Every flat's `hush.hedera` must be the account `setup-hedera.ts` actually
+ * created. This is the check that was missing: the two setup scripts disagreed on
+ * the variable name, every record was published as the placeholder `0.0.0`, and
+ * nothing noticed until the §6 settlement guardrail was switched on — three
+ * minutes into a live run, after the escrow had already been funded.
+ *
+ * Skipped rather than failed when the ENS setup has not run yet, so this stays
+ * useful as a pre-flight for `setup:ens` itself.
+ */
+if (!process.env["HUSH_BUILDING_NAME"]?.trim()) {
+  results.push("  skip  ENS flat records — HUSH_BUILDING_NAME unset, run setup:ens first");
+} else {
+  const { ensClient, resolveFlat, listFlats } = await import("../packages/ens/src/index.js");
+  const ens = ensClient(need("SEPOLIA_RPC_URL"));
+  const building = need("HUSH_BUILDING_NAME");
+  try {
+    const flats = await listFlats(ens, building);
+    for (const name of flats) {
+      const label = name.slice(0, name.indexOf("."));
+      const expected = process.env[`HUSH_FLAT_${label}_ID`]?.trim();
+      const onChain = (await resolveFlat(ens, name)).hedera;
+      if (!expected) fail(`${name} publishes hush.hedera ${onChain} but HUSH_FLAT_${label}_ID is unset`);
+      else if (onChain !== expected)
+        fail(`${name} publishes hush.hedera ${onChain}, but this .env says ${expected} — settlement would be denied`);
+      else pass(`${name} → ${onChain}`);
+    }
+  } catch (err) {
+    fail(`could not read ${building}'s flats from ENS: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 console.log(results.join("\n"));
 process.exit(failed ? 1 : 0);

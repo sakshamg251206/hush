@@ -210,6 +210,28 @@ await tx(
 );
 
 // ------------------------------------------------- 5. flats + agent delegation
+/**
+ * The flat's Hedera payout account, as `setup-hedera.ts` recorded it.
+ *
+ * This used to read `HUSH_HEDERA_<label>` — a variable nothing has ever written —
+ * and fall back to `"0.0.0"`. So every flat advertised a placeholder payout
+ * account on a public chain, and settlement quietly used `.env` instead of the
+ * ENS record it is supposed to be driven by. The §6 guardrail that compares the
+ * two found it the moment it was switched on.
+ *
+ * A missing id is an error now. A wrong payout address is the most expensive
+ * thing this file can write, so it does not get to be guessed.
+ */
+const hederaAccountOf = (label: string): string => {
+  const id = process.env[`HUSH_FLAT_${label}_ID`]?.trim();
+  if (!id)
+    throw new Error(
+      `flat ${label} has no Hedera account: HUSH_FLAT_${label}_ID is unset. ` +
+        `Run \`pnpm setup:hedera\` first, with ${label} in its FLATS list.`,
+    );
+  return id;
+};
+
 for (const flat of FLATS) {
   const name = `${flat.label}.${building}`;
   const pkKey = `HUSH_AGENT_${flat.label}_PK`;
@@ -225,13 +247,13 @@ for (const flat of FLATS) {
     "records",
     await setRecords(RPC, resolver, name, {
       "hush.agent": agent,
-      "hush.hedera": process.env[`HUSH_HEDERA_${flat.label}`]?.trim() || "0.0.0",
+      "hush.hedera": hederaAccountOf(flat.label),
       "hush.quiet": JSON.stringify(flat.quiet),
       "hush.floor": String(flat.floor),
       "hush.ceiling": String(flat.ceiling),
       "hush.dnd": JSON.stringify(flat.dnd),
       "hush.payout": JSON.stringify(flat.payout),
-      "hush.endpoint": `hcs://${process.env["HUSH_HCS_TOPIC_ID"]?.trim() || "0.0.0"}/${flat.label}`,
+      "hush.endpoint": `hcs://${need("HUSH_HCS_TOPIC_ID")}/${flat.label}`,
       "hush.rep": JSON.stringify({ deals: 0, kept: 0, violations: 0 }),
       description: flat.desc,
     }, needHexKey("SEPOLIA_OWNER_PK")),

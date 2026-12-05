@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hostCommitment, neighbourCounter } from "../guardrails/index.js";
 import {
   BUILDING_RULES,
   datesSpanned,
@@ -175,5 +176,55 @@ describe("fallbackHostPlan", () => {
 
   it("accepts a request nobody charged for", () => {
     expect(fallbackHostPlan({ quotes: [], budget: 0 }).action).toBe("ACCEPT_ALL");
+  });
+});
+
+/**
+ * The demo is the submission, and its whole claim is that agents *negotiate*.
+ * They only do if the host's budget is tight enough to force a counter — and the
+ * demo ran for three successful rounds doing no such thing, because the budget
+ * was double what anybody asked for and `fallbackHostPlan` answered ACCEPT_ALL
+ * every time. A later edit to `HOST_BUDGET` can undo that silently, so the
+ * numbers that make the negotiation happen are pinned here.
+ *
+ * These are the live ENS profiles of the demo's cast, in minor units of hUSDC.
+ */
+describe("the demo's negotiation actually negotiates", () => {
+  const M = 1_000_000;
+  const HOST_BUDGET = 300 * M;
+  const HOST_CAP = 250 * M;
+  /** 90 quiet minutes for 402 at a 150 floor -> 225; 502 clamps up to its 120 floor. */
+  const quotes = [
+    { flat: "402", price: 225 * M, floor: 150 * M },
+    { flat: "301", price: 0, floor: 0 },
+    { flat: "502", price: 120 * M, floor: 120 * M },
+  ];
+
+  it("asks for more than the host has, so the budget guardrail denies", () => {
+    const asked = quotes.reduce((a, q) => a + q.price, 0);
+    expect(asked).toBe(345 * M);
+    expect(hostCommitment({ prices: quotes.map((q) => q.price), budget: HOST_BUDGET, cap: HOST_CAP }))
+      .toMatchObject({ rule: "host.budget", decision: "deny" });
+  });
+
+  it("counters the one flat with room above its floor", () => {
+    const d = fallbackHostPlan({ quotes, budget: HOST_BUDGET });
+    if (d.action !== "COUNTER") throw new Error(`expected COUNTER, got ${d.action}`);
+    // 301 and 502 already quote at their floor; only 402 has anything to give up.
+    expect(d.counters).toEqual([{ flat: "402", price: 150 * M }]);
+  });
+
+  it("offers a counter the countered flat can accept — at exactly its floor", () => {
+    const d = fallbackHostPlan({ quotes, budget: HOST_BUDGET });
+    if (d.action !== "COUNTER") throw new Error(`expected COUNTER, got ${d.action}`);
+    const offer = d.counters[0]!;
+    expect(neighbourCounter({ price: offer.price, floor: 150 * M, quietMinutes: 90 }).decision).toBe("allow");
+  });
+
+  it("lands above the owner-approval cap, so a human is asked before anything is escrowed", () => {
+    const settled = [150 * M, 0, 120 * M];
+    expect(settled.reduce((a, b) => a + b, 0)).toBe(270 * M);
+    expect(hostCommitment({ prices: settled, budget: HOST_BUDGET, cap: HOST_CAP }))
+      .toMatchObject({ rule: "host.cap", decision: "needs-human" });
   });
 });

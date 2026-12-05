@@ -8,18 +8,24 @@
 ETHGlobal **Agentic Markets** · solo build · **Hedera · ENS · Uniswap** · testnets only.
 
 ```
-Flat 302 wants to throw a party, 22:30–01:00.
-  402's agent  — exam at 9am       → 225 hUSDC, "end by midnight"
-  301's agent  — works nights      → 0, "outside my quiet hours"
+Flat 302 wants to throw a party, 23:30–01:00. Its budget is 300 hUSDC.
+  402's agent  — exam at 9am       → 225 hUSDC, "this runs into my quiet hours"
+  301's agent  — works nights      → 0,        "outside my quiet hours, so this one is easy"
   502's agent  — light sleeper     → 120 hUSDC
-302's agent escrows the money on Hedera and schedules the payout before the party starts.
-The party runs loud past 01:00. Four signed meter windows say so.
+That is 345, and 302's own guardrail refuses to commit money it does not have.
+So 302's agent counters 402 down to 150 — exactly the floor 402 publishes on ENS.
+402's own rule checks the offer against that floor and takes it. 270 total.
+Which is over the owner's approval cap, so a human is asked before anything moves.
+302 escrows 270 + a 135 bond on Hedera and schedules the payout before the party starts.
+The party runs loud past 01:00. 402's own signed meter windows are the evidence,
+and 402 — not the host — reports the breach.
 The pending settlement is torn up; the host's bond goes to the neighbours instead.
 402 is paid in ETH on Sepolia, because that is what its ENS record asks for.
 Every agent updates its own reputation, with its own key.
 ```
 
-Nobody was online for the settlement. No human approved a payment. Nobody had to knock on a door.
+Nobody was online for the settlement. The only human decision was one approval above a cap the
+owner set themselves. Nobody had to knock on a door.
 
 ---
 
@@ -130,6 +136,25 @@ packages/uniswap   v4 quote/swap/liquidity
 **An LLM never signs anything.** `brain/` returns a decision; `guardrails/` decides whether it is
 allowed; only then does a key get used. `requireAllow` throws, so a missed check is a crash rather
 than a payment. Every guardrail decision is itself published to the topic with its rule name.
+
+You can watch the rules do real work in one run, because they are what drives the negotiation rather
+than commenting on it:
+
+| | |
+|---|---|
+| `host.budget` **deny** | 345 asked against a 300 budget — this refusal is *why* the host counters |
+| `rate.rounds` **allow** | round 2 of 4; it is what stops a model haggling forever |
+| `neighbour.counter-floor` **allow** | 150 offered against the 150 floor 402 publishes on ENS |
+| `host.cap` **needs-human** | 270 is over the owner's own cap, so a person is asked before escrow |
+| `settle.sums` **allow** | the payouts must equal the escrow to the unit, or nothing is signed |
+| `settle.recipient` **allow** | every address re-resolved from ENS at settlement time |
+
+The last one earned its place: it was written, unit-tested, and then never called on the live path.
+Switching it on failed a run immediately — every flat's `hush.hedera` record said `0.0.0`, because
+the two setup scripts disagreed about an environment variable name and the fallback was a
+placeholder. Settlement had been using a local `.env` instead of the record it is supposed to be
+driven by. Both are fixed, and `pnpm check-env` now compares the two before a run rather than three
+minutes into one.
 
 **The brain degrades instead of failing.** If the model returns invalid JSON it is retried once, then
 a deterministic formula (§5.1) prices the request. The demo therefore runs with the API down — it

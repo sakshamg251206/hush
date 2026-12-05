@@ -129,9 +129,24 @@ export async function setRecords(
   const calls = entries.map(([key, value]) =>
     encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [dnsName, key, value] }),
   );
-  return entries.length === 1
-    ? wallet.writeContract({ address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsName, entries[0]![0], entries[0]![1]] })
-    : wallet.writeContract({ address: resolver, abi: resolverAbi, functionName: "multicall", args: [calls] });
+  const hash =
+    entries.length === 1
+      ? await wallet.writeContract({ address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsName, entries[0]![0], entries[0]![1]] })
+      : await wallet.writeContract({ address: resolver, abi: resolverAbi, functionName: "multicall", args: [calls] });
+
+  /**
+   * Wait for the receipt and refuse to return a hash that reverted.
+   *
+   * `writeContract` resolves as soon as the node accepts the transaction, so
+   * without this a caller gets a plausible-looking hash for a write that never
+   * happened — and the demo printed "rep updated" with an explorer link to a
+   * failed transaction. A missing role grant is exactly the failure that would
+   * hide here, and it is the one the ENS track is being shown.
+   */
+  const receipt = await createPublicClient({ chain: sepolia, transport: http(rpcUrl) }).waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success")
+    throw new Error(`setRecords: ${name} write reverted (tx ${hash}) — is this key granted ROLE_SET_TEXT on ${resolver}?`);
+  return hash;
 }
 
 /**

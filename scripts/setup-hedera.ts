@@ -30,7 +30,14 @@ import { hashscan, need, persist } from "./env.js";
  *   pnpm setup:hedera --fresh    create new accounts, token and topic
  */
 const FRESH = process.argv.includes("--fresh");
-const FLATS = ["301", "302", "402", "501", "502"] as const;
+/**
+ * Every flat that needs a Hedera account. `201` is here because the ENS side
+ * (`setup-ens.ts`, and §12's cast) has always had five flats including 201 while
+ * this list had 501 — so 201 existed on Sepolia with no account to be paid into,
+ * and `demo-run.ts` had to work around "the fifth flat" by excluding it. 501
+ * stays so the accounts already created and funded are not orphaned.
+ */
+const FLATS = ["301", "302", "402", "501", "502", "201"] as const;
 const DECIMALS = 6;
 const UNIT = 10 ** DECIMALS;
 const AIRDROP = 5_000 * UNIT; // 5,000 hUSDC per flat — plenty for the demo's prices

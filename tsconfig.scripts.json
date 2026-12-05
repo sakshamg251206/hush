@@ -1,0 +1,14 @@
+{
+  // The setup scripts, the demo and the dashboard were outside `tsc -b` entirely:
+  // they are not workspace packages, so nothing typechecked them and every type
+  // error in `demo-run.ts` — the submission itself — had to be found by running it.
+  // Checked here with the same strictness, but not built: tsx runs them from source.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "types": ["node"]
+  },
+  "include": ["scripts/**/*.ts", "apps/web/**/*.ts"]
+}
