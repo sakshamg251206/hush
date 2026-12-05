@@ -1,4 +1,4 @@
-import { createPublicClient, formatEther, http } from "viem";
+import { createPublicClient, formatEther, formatGwei, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { need, needHexKey, etherscan } from "./env.js";
@@ -7,7 +7,20 @@ import { need, needHexKey, etherscan } from "./env.js";
  * Pre-flight: everything the setup scripts assume. Run this before each of them;
  * a wrong key or an unfunded faucet address is much cheaper to find here.
  */
-const MIN_ETH = { owner: 0.03, treasury: 0.05 } as const;
+/**
+ * Gas a full demo needs from each key, generously rounded up: the owner writes
+ * ENS records, the treasury does a v4 swap plus its one-time Permit2 approvals,
+ * and each flat's agent writes its own `hush.rep`.
+ *
+ * Checked against the **live** gas price rather than a fixed ETH figure. Sepolia's
+ * base fee moves over five orders of magnitude — it was 0.0005 gwei when this was
+ * written, where a `setText` costs 3.8e-8 ETH — so a hardcoded "needs 0.05 ETH"
+ * sends you to a faucet while holding a hundred thousand runs' worth of gas, and
+ * would still miss a real shortfall if the fee spiked. `HEADROOM` covers a spike
+ * between this check and the demo.
+ */
+const GAS_BUDGET = { owner: 1_500_000n, treasury: 2_500_000n, agent: 300_000n } as const;
+const HEADROOM = 20n;
 
 const results: string[] = [];
 let failed = false;
@@ -22,11 +35,30 @@ const client = createPublicClient({ chain: sepolia, transport: http(need("SEPOLI
 const chainId = await client.getChainId();
 chainId === 11155111 ? pass(`RPC is Sepolia, head block ${await client.getBlockNumber()}`) : fail(`RPC chainId is ${chainId}, expected 11155111 (Sepolia)`);
 
-for (const role of ["owner", "treasury"] as const) {
-  const account = privateKeyToAccount(needHexKey(`SEPOLIA_${role.toUpperCase()}_PK`));
-  const eth = Number(formatEther(await client.getBalance({ address: account.address })));
-  const line = `${role} ${account.address} — ${eth} ETH  ${etherscan("address", account.address)}`;
-  eth >= MIN_ETH[role] ? pass(line) : fail(`${line}  (needs >= ${MIN_ETH[role]} ETH, use a faucet)`);
+const gasPrice = await client.getGasPrice();
+const needFor = (gas: bigint): bigint => gas * gasPrice * HEADROOM;
+results.push(`  ok    sepolia gas price ${formatGwei(gasPrice)} gwei`);
+
+const checkGas = async (who: string, address: `0x${string}`, gas: bigint): Promise<void> => {
+  const have = await client.getBalance({ address });
+  const want = needFor(gas);
+  const line = `${who} ${address} — ${formatEther(have)} ETH`;
+  if (have >= want) pass(line);
+  else fail(`${line}, needs ~${formatEther(want)} for ${gas} gas at this price  ${etherscan("address", address)}`);
+};
+
+for (const role of ["owner", "treasury"] as const)
+  await checkGas(role, privateKeyToAccount(needHexKey(`SEPOLIA_${role.toUpperCase()}_PK`)).address, GAS_BUDGET[role]);
+
+/**
+ * The agent keys were not checked at all, and they are the ones that write
+ * `hush.rep` in the last step of the demo — the ENS track's headline claim. An
+ * agent out of gas fails on camera, at the end, after everything else worked.
+ */
+for (const label of (process.env["HUSH_FLATS"] ?? "").split(",").map((l) => l.trim()).filter(Boolean)) {
+  const pk = process.env[`HUSH_AGENT_${label}_PK`]?.trim();
+  if (!pk) continue;
+  await checkGas(`agent ${label}`, privateKeyToAccount(pk as `0x${string}`).address, GAS_BUDGET.agent);
 }
 
 // --- Hedera ---
