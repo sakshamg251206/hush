@@ -1,7 +1,7 @@
 import type { Message, Unsigned } from "@hush/protocol";
-import type { FlatProfile } from "@hush/ens";
+import type { BuildingProfile, FlatProfile } from "@hush/ens";
 import { planHost, priceRequest, type Brain, type Request } from "../brain/index.js";
-import { quietMinutes, type Owner } from "../brain/fallback.js";
+import { DEFAULT_TZ, quietMinutes, type Owner } from "../brain/fallback.js";
 import * as guardrails from "../guardrails/index.js";
 import type { MessageRow } from "../store/index.js";
 
@@ -39,7 +39,7 @@ export type AgentCtx = {
   flats: readonly string[];
   /** Public records of any flat, resolved from ENS. */
   profileOf: (name: string) => Promise<FlatProfile>;
-  rules: { maxDb: number; curfew: string };
+  rules: BuildingProfile["rules"];
   /** Messages already accepted for a deal, oldest first. */
   history: (dealId: string) => readonly MessageRow[];
   now?: () => number;
@@ -158,7 +158,7 @@ function neighbourCounter(
   const request = body<{ start: string; end: string }>(req);
   const start = msg.body.start ?? request.start;
   const end = msg.body.end ?? request.end;
-  const quiet = quietMinutes(start, end, ctx.config.profile.quiet);
+  const quiet = quietMinutes(start, end, ctx.config.profile.quiet, ctx.rules.tz ?? DEFAULT_TZ);
   const price = msg.body.price ?? 0;
   const rounds = roundsWith(rows, me);
   const limit = guardrails.roundLimit({ rounds });

@@ -106,6 +106,12 @@ async function pickLabel(): Promise<string> {
 }
 
 let building = process.env["HUSH_BUILDING_NAME"]?.trim();
+/**
+ * The zone the building's own hours are written in — not the zone of whoever
+ * runs this script. Every agent reads quiet hours through it, so an unset or
+ * wrong value prices real nights at zero rather than failing loudly.
+ */
+const BUILDING_TZ = process.env["HUSH_BUILDING_TZ"]?.trim() || "Asia/Kolkata";
 let resolver = process.env["HUSH_ENS_RESOLVER"]?.trim() as Address | undefined;
 
 if (DRY) {
@@ -203,7 +209,10 @@ await tx(
   "building records",
   await setRecords(RPC, resolver, building, {
     "hush.topic": process.env["HUSH_HCS_TOPIC_ID"]?.trim() || "0.0.0",
-    "hush.rules": JSON.stringify({ maxDb: 85, curfew: "01:00-07:00" }),
+    // The zone the building's hours are written in. Without it every agent
+    // reads "23:00-08:00" as UTC and an Indian building prices its real nights
+    // at zero — see brain/fallback.ts `zoned`.
+    "hush.rules": JSON.stringify({ maxDb: 85, curfew: "01:00-07:00", tz: BUILDING_TZ }),
     "hush.flats": FLATS.map((f) => f.label).join(","),
     description: "HUSH demo building — every flat's agent prices its own peace and quiet.",
   }, needHexKey("SEPOLIA_OWNER_PK")),

@@ -1,6 +1,6 @@
 import type { Hex } from "viem";
 import type { Message, Unsigned } from "@hush/protocol";
-import { ensClient, listFlats, readBuilding, resolveFlat, type FlatProfile } from "@hush/ens";
+import { ensClient, listFlats, readBuilding, resolveFlat, type BuildingProfile, type FlatProfile } from "@hush/ens";
 import type { PublicClient } from "viem";
 import { react, type AgentConfig, type AgentCtx, type Intent } from "./agent/index.js";
 import type { Brain } from "./brain/index.js";
@@ -130,14 +130,14 @@ export function createDaemon(deps: DaemonDeps) {
 export function ensDirectory(client: PublicClient, building: string, ttlMs = 60_000) {
   const cache = new Map<string, { profile: FlatProfile; at: number }>();
   let flats: { names: string[]; at: number } | null = null;
-  let rules: { maxDb: number; curfew: string } | null = null;
+  let rules: BuildingProfile["rules"] | null = null;
   return {
     async flats(now = Date.now()): Promise<string[]> {
       if (flats && now - flats.at < ttlMs) return flats.names;
       flats = { names: await listFlats(client, building), at: now };
       return flats.names;
     },
-    async rules(): Promise<{ maxDb: number; curfew: string }> {
+    async rules(): Promise<BuildingProfile["rules"]> {
       rules ??= (await readBuilding(client, building)).rules;
       return rules;
     },

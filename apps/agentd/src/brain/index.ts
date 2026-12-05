@@ -6,6 +6,7 @@ import {
   quietMinutes,
   fallbackHostPlan,
   fallbackQuote,
+  DEFAULT_TZ,
   type HostQuote,
   type Owner,
   type Request,
@@ -76,10 +77,11 @@ export type NeighbourInput = {
 /** A neighbour agent pricing one REQUEST (§5). */
 export function priceRequest(brain: Brain, input: NeighbourInput): Promise<Outcome<QuoteDecision>> {
   const { request, flat, rules, owner } = input;
-  const onDnd = datesSpanned(request.start, request.end).some((d) => flat.dnd.includes(d));
+  const tz = rules.tz ?? DEFAULT_TZ;
+  const onDnd = datesSpanned(request.start, request.end, tz).some((d) => flat.dnd.includes(d));
   // The floor only binds on minutes inside this flat's quiet hours (§4.1), so a
   // free quote for a mid-afternoon window is a valid answer, not a broken one.
-  const floor = effectiveFloor(flat.floor, quietMinutes(request.start, request.end, flat.quiet));
+  const floor = effectiveFloor(flat.floor, quietMinutes(request.start, request.end, flat.quiet, tz));
   return decide(
     brain,
     NEIGHBOUR_PROMPT,

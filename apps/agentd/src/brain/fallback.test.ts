@@ -8,6 +8,7 @@ import {
   fallbackQuote,
   persona,
   quietMinutes,
+  zoned,
   type Request,
 } from "./index.js";
 
@@ -226,5 +227,47 @@ describe("the demo's negotiation actually negotiates", () => {
     expect(settled.reduce((a, b) => a + b, 0)).toBe(270 * M);
     expect(hostCommitment({ prices: settled, budget: HOST_BUDGET, cap: HOST_CAP }))
       .toMatchObject({ rule: "host.cap", decision: "needs-human" });
+  });
+});
+
+describe("a building keeps its own clock", () => {
+  const quiet = { weekday: "23:00-08:00", weekend: "23:00-08:00" };
+  /** 23:30–01:00 India time on a Saturday night, written as the instants it is. */
+  const start = "2026-12-05T18:00:00.000Z";
+  const end = "2026-12-05T19:30:00.000Z";
+
+  it("counts a late party as quiet hours in the building's zone", () => {
+    expect(quietMinutes(start, end, quiet, "Asia/Kolkata")).toBe(90);
+  });
+
+  it("is the whole bug: the same window reads as zero in UTC", () => {
+    // 23:30 IST is 18:00 UTC — the middle of the afternoon. Before hush.tz
+    // existed this is what every Indian flat's agent saw, so every real party
+    // priced at zero and the building gave its nights away.
+    expect(quietMinutes(start, end, quiet, "UTC")).toBe(0);
+  });
+
+  it("dates are the ones the owner would have written on a calendar", () => {
+    // Locally this is the night of the 5th into the 6th; in UTC it is all the 5th.
+    expect(datesSpanned(start, end, "Asia/Kolkata")).toEqual(["2026-12-05", "2026-12-06"]);
+    expect(datesSpanned(start, end, "UTC")).toEqual(["2026-12-05"]);
+  });
+
+  it("knows a zone's own weekend, not UTC's", () => {
+    // Sunday 00:30 in Auckland is still Saturday afternoon in UTC.
+    const sunMorning = "2026-12-05T11:30:00.000Z";
+    expect(zoned(Date.parse(sunMorning), "Pacific/Auckland").weekend).toBe(true);
+    expect(zoned(Date.parse(sunMorning), "UTC").weekend).toBe(true);
+    const satUtc = "2026-12-05T20:00:00.000Z";
+    expect(zoned(Date.parse(satUtc), "Pacific/Auckland").weekend).toBe(true);
+  });
+
+  it("follows a clock change rather than drifting an hour", () => {
+    // Europe/London ends summer time at 02:00 on 2026-10-25, so this night is
+    // 25 hours long. Quiet hours still mean the same two clock readings.
+    const n = quietMinutes("2026-10-24T22:00:00.000Z", "2026-10-25T08:00:00.000Z", quiet, "Europe/London");
+    expect(n).toBeGreaterThan(0);
+    // Every counted minute really is inside 23:00-08:00 on the building's clock.
+    expect(n).toBeLessThanOrEqual(10 * 60);
   });
 });

@@ -85,7 +85,35 @@ export const BuildingProfile = z
   .object({
     name: z.string(),
     topic: z.string().regex(/^\d+\.\d+\.\d+$/, "hush.topic must be an HCS topic id (0.0.x)"),
-    rules: z.object({ maxDb: z.number().min(0).max(140), curfew: Window }).strict(),
+    rules: z
+      .object({
+        maxDb: z.number().min(0).max(140),
+        curfew: Window,
+        /**
+         * The zone the building's hours are written in, IANA style
+         * ("Asia/Kolkata"). `hush.quiet` says "23:00-08:00" and means eleven at
+         * night where the building stands; without this every agent reads those
+         * hours as UTC, and a building five hours off UTC prices real nights at
+         * zero. Optional so records written before this existed still parse,
+         * and validated against the runtime's own zone database so a typo is
+         * caught here rather than becoming a free party.
+         */
+        tz: z
+          .string()
+          .refine(
+            (z0) => {
+              try {
+                new Intl.DateTimeFormat("en-GB", { timeZone: z0 });
+                return true;
+              } catch {
+                return false;
+              }
+            },
+            { message: "not an IANA time zone, e.g. Asia/Kolkata" },
+          )
+          .optional(),
+      })
+      .strict(),
   })
   .strict();
 

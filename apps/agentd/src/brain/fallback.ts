@@ -51,6 +51,60 @@ function inWindow(minutes: number, window: string): boolean {
 }
 
 /**
+ * A building keeps its own clock.
+ *
+ * `hush.quiet` says "23:00-08:00" and means eleven at night *where the building
+ * is*. Reading those hours in UTC is not a rounding error: for a building in
+ * India it shifts every window by five and a half hours, so a genuine 11pm party
+ * lands outside everybody's quiet hours and the agents price it at zero. Free
+ * parties, silently, for the whole building.
+ *
+ * `Intl` is the stdlib answer and already knows every zone and its DST history,
+ * which is the part worth not writing: "23:00-08:00" has to keep meaning the
+ * same evening on the night a clock goes back. Formatters are cached because
+ * quiet hours are counted a minute at a time.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+const formatterFor = (tz: string): Intl.DateTimeFormat => {
+  let f = formatters.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz,
+      hour12: false,
+      weekday: "short",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    formatters.set(tz, f);
+  }
+  return f;
+};
+
+export type ZonedTime = { minutes: number; weekend: boolean; date: string };
+
+/** One instant as the building sees it: minute of its day, its date, its weekend. */
+export function zoned(at: number | Date, tz: string): ZonedTime {
+  const parts = new Map(formatterFor(tz).formatToParts(at).map((p) => [p.type, p.value]));
+  const hour = Number(parts.get("hour"));
+  return {
+    // Some zones format midnight as 24; both mean minute zero of the new day.
+    minutes: ((hour === 24 ? 0 : hour) * 60 + Number(parts.get("minute"))) % 1440,
+    weekend: parts.get("weekday") === "Sat" || parts.get("weekday") === "Sun",
+    date: `${parts.get("year")}-${parts.get("month")}-${parts.get("day")}`,
+  };
+}
+
+/**
+ * The zone a building's hours are written in. UTC is the default only so that
+ * a record written before `hush.tz` existed keeps its old meaning rather than
+ * silently shifting; every real building should set it.
+ */
+export const DEFAULT_TZ = "UTC";
+
+/**
  * Minutes of [start, end) that fall inside the flat's quiet hours.
  *
  * ponytail: steps one minute at a time. A noise window is hours, not years, so
@@ -62,27 +116,28 @@ function inWindow(minutes: number, window: string): boolean {
  * priced against the weekend window after midnight and the weekday window before
  * it only if that Saturday counts as a weekday — Sat/Sun are the weekend here.
  */
-export function quietMinutes(start: string, end: string, quiet: FlatProfile["quiet"]): number {
+export function quietMinutes(start: string, end: string, quiet: FlatProfile["quiet"], tz: string = DEFAULT_TZ): number {
   const from = Date.parse(start);
   const to = Date.parse(end);
   let count = 0;
   for (let t = from; t < to; t += MINUTE_MS) {
-    const d = new Date(t);
-    const weekend = d.getUTCDay() === 0 || d.getUTCDay() === 6;
-    const window = weekend ? quiet.weekend : quiet.weekday;
-    if (inWindow(d.getUTCHours() * 60 + d.getUTCMinutes(), window)) count++;
+    const { minutes, weekend } = zoned(t, tz);
+    if (inWindow(minutes, weekend ? quiet.weekend : quiet.weekday)) count++;
   }
   return count;
 }
 
-/** Every UTC calendar date the window touches, as YYYY-MM-DD. */
-export function datesSpanned(start: string, end: string): string[] {
+/**
+ * Every calendar date the window touches, in the building's own zone, as
+ * YYYY-MM-DD. `hush.dnd` holds dates a person wrote on a calendar, so they have
+ * to be matched against the date that person would call it: a party from 23:30
+ * to 01:00 touches two dates, and in UTC it might touch two different ones.
+ */
+export function datesSpanned(start: string, end: string, tz: string = DEFAULT_TZ): string[] {
   const dates = new Set<string>();
   const to = Date.parse(end);
-  for (let t = Date.parse(start); t <= to; t += 24 * 60 * MINUTE_MS) {
-    dates.add(new Date(t).toISOString().slice(0, 10));
-  }
-  dates.add(new Date(to).toISOString().slice(0, 10));
+  for (let t = Date.parse(start); t <= to; t += 24 * 60 * MINUTE_MS) dates.add(zoned(t, tz).date);
+  dates.add(zoned(to, tz).date);
   return [...dates];
 }
 
@@ -102,11 +157,12 @@ export function fallbackQuote(args: {
 }): QuoteDecision {
   const { request, flat, rules, owner } = args;
 
-  const onDnd = datesSpanned(request.start, request.end).some((d) => flat.dnd.includes(d));
+  const tz = rules.tz ?? DEFAULT_TZ;
+  const onDnd = datesSpanned(request.start, request.end, tz).some((d) => flat.dnd.includes(d));
   if (onDnd && !owner.allowDndQuotes)
     return { action: "DECLINE", reason: FALLBACK_REASONS.dndRefuse };
 
-  const minutes = quietMinutes(request.start, request.end, flat.quiet);
+  const minutes = quietMinutes(request.start, request.end, flat.quiet, tz);
   // No overlap with quiet hours means the floor ("minimum price per hour of noise
   // *during quiet hours*", §4.1) has nothing to apply to, so it is not clamped up:
   // a 3pm party genuinely costs this owner nothing.
