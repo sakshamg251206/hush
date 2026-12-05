@@ -52,7 +52,14 @@ export function createDaemon(deps: DaemonDeps) {
         const key = `${intent.dealId}:${agent.config.name}`;
         if (!pending.has(key)) {
           pending.set(key, { dealId: intent.dealId, flat: agent.config.name, detail: intent.detail, at: now(), resume: intent.resume });
-          log(`${agent.config.name}: HELD for owner approval — ${intent.detail}`);
+          // Name the deal and the words that release it. A hold a person cannot
+          // act on is just a stall: the first live run printed the amount and
+          // not the id, so there was nothing to type.
+          log(
+            `\n${agent.config.name}: HELD for owner approval — ${intent.detail}` +
+              `\n  to allow it:  approve ${intent.dealId}` +
+              `\n  to refuse it: decline ${intent.dealId}\n`,
+          );
         }
       } else {
         if (!deps.escrow) {
