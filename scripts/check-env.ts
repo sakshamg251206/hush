@@ -2,6 +2,7 @@ import { createPublicClient, formatEther, formatGwei, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { need, needHexKey, etherscan } from "./env.js";
+import { openaiTarget } from "../apps/agentd/src/brain/llm.js";
 
 /**
  * Pre-flight: everything the setup scripts assume. Run this before each of them;
@@ -87,17 +88,13 @@ need("HEDERA_OPERATOR_KEY");
 // rather than passing silently.
 const anthropic = process.env["ANTHROPIC_API_KEY"] ?? "";
 /**
- * The same lookup `openaiLlm` does, including recognising GROQ_API_KEY on its
- * own. A check that looks in different places from the code it checks is worse
- * than no check: this file once reported a working brain while the daemon priced
- * every quote with a formula.
+ * The provider lookup is imported, not repeated. A check that looks in different
+ * places from the code it checks is worse than no check — this file is where
+ * "ANTHROPIC_API_KEY works" was printed while the daemon priced every quote with
+ * a formula.
  */
-const groqKey = process.env["GROQ_API_KEY"] ?? "";
-const llmKey = process.env["HUSH_LLM_KEY"] ?? groqKey;
-const llmBase = (
-  process.env["HUSH_LLM_BASE_URL"] ?? (llmKey && llmKey === groqKey ? "https://api.groq.com/openai/v1" : "")
-).replace(/\/$/, "");
-const llmModel = process.env["HUSH_LLM_MODEL"] ?? "";
+const target = openaiTarget();
+const anyLlmKey = process.env["HUSH_LLM_KEY"] ?? process.env["GROQ_API_KEY"] ?? "";
 
 /**
  * Probe every configured provider with a real completion, in the order the
@@ -127,18 +124,18 @@ if (anthropic)
       return `HTTP ${res.status}${detail ? ` — ${detail}` : ""}`;
     },
   });
-if (llmKey) {
-  if (!llmBase || !llmModel) fail("HUSH_LLM_KEY is set but HUSH_LLM_BASE_URL or HUSH_LLM_MODEL is missing");
+if (anyLlmKey) {
+  if (!target) fail("HUSH_LLM_KEY is set but HUSH_LLM_BASE_URL or HUSH_LLM_MODEL is missing");
   else
     brains.push({
-      name: `${llmBase} ${llmModel}`,
+      name: `${target.baseUrl} ${target.model}`,
       probe: async () => {
         // Ask the provider rather than trust the id: a renamed model is a 404 at
         // the worst moment, and `scripts/llm-models.ts` exists to avoid that.
-        const res = await fetch(`${llmBase}/chat/completions`, {
+        const res = await fetch(`${target.baseUrl}/chat/completions`, {
           method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${llmKey}` },
-          body: JSON.stringify({ model: llmModel, max_tokens: 4, messages: [{ role: "user", content: "ping" }] }),
+          headers: { "content-type": "application/json", authorization: `Bearer ${target.apiKey}` },
+          body: JSON.stringify({ model: target.model, max_tokens: 4, messages: [{ role: "user", content: "ping" }] }),
         });
         return res.ok ? null : `HTTP ${res.status} — ${(await res.text()).slice(0, 160)}`;
       },

@@ -53,25 +53,41 @@ export function anthropicLlm(opts: { apiKey?: string | undefined; model?: string
  *
  * `null` when no key is set — the same supported state as `anthropicLlm`.
  */
+/**
+ * Which OpenAI-compatible provider this machine is configured for — one lookup,
+ * used by the client, by the label the demo prints, and by `check-env`.
+ *
+ * It is one function because it was briefly three, and a check that looks in
+ * different places from the code it checks is worse than no check: this is
+ * where "ANTHROPIC_API_KEY works" was printed while every quote was priced by a
+ * formula.
+ *
+ * `GROQ_API_KEY` is recognised directly rather than needing to be copied into
+ * `HUSH_LLM_KEY`, because copying a secret into a second variable means the two
+ * can diverge — rotate one and the brain keeps quietly using the stale one,
+ * with nothing to see but the word "fallback" in a log line. That endpoint is
+ * not a guess: it was verified against this key on 2026-12-05 with both a
+ * models listing and a real chat completion. A key for a provider we do not
+ * recognise gets no default endpoint at all, because defaulting it would send
+ * somebody else's key to Groq.
+ */
+export function openaiTarget(
+  opts: { apiKey?: string | undefined; baseUrl?: string | undefined; model?: string | undefined } = {},
+): { apiKey: string; baseUrl: string; model: string } | null {
+  const groq = process.env["GROQ_API_KEY"];
+  const apiKey = opts.apiKey ?? process.env["HUSH_LLM_KEY"] ?? groq;
+  const known = apiKey && apiKey === groq ? "https://api.groq.com/openai/v1" : "";
+  const baseUrl = (opts.baseUrl ?? process.env["HUSH_LLM_BASE_URL"] ?? known).replace(/\/$/, "");
+  const model = opts.model ?? process.env["HUSH_LLM_MODEL"];
+  return apiKey && baseUrl && model ? { apiKey, baseUrl, model } : null;
+}
+
 export function openaiLlm(
   opts: { apiKey?: string | undefined; baseUrl?: string | undefined; model?: string | undefined } = {},
 ): Llm | null {
-  /**
-   * One key, one place.
-   *
-   * `GROQ_API_KEY` is recognised directly rather than needing to be copied into
-   * `HUSH_LLM_KEY`, because copying a secret into a second variable means the
-   * two can diverge — rotate one and the brain keeps quietly using the stale
-   * one, with nothing to see but the word "fallback" in a log line. The base URL
-   * is not a guess: this endpoint was verified against this key on 2026-12-05
-   * with both a models listing and a real chat completion.
-   */
-  const groq = process.env["GROQ_API_KEY"];
-  const apiKey = opts.apiKey ?? process.env["HUSH_LLM_KEY"] ?? groq;
-  const fallbackBase = apiKey && apiKey === groq ? "https://api.groq.com/openai/v1" : "";
-  const baseUrl = (opts.baseUrl ?? process.env["HUSH_LLM_BASE_URL"] ?? fallbackBase).replace(/\/$/, "");
-  const model = opts.model ?? process.env["HUSH_LLM_MODEL"];
-  if (!apiKey || !baseUrl || !model) return null;
+  const target = openaiTarget(opts);
+  if (!target) return null;
+  const { apiKey, baseUrl, model } = target;
   return async ({ system, user }) => {
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
@@ -115,7 +131,8 @@ export function pickLlm(): { llm: Llm | null; source: string } {
   const anthropic = anthropicLlm();
   if (anthropic) return { llm: anthropic, source: `Anthropic ${DEFAULT_MODEL}` };
   const openai = openaiLlm();
-  if (openai) return { llm: openai, source: `${process.env["HUSH_LLM_BASE_URL"]} ${process.env["HUSH_LLM_MODEL"]}` };
+  const target = openaiTarget();
+  if (openai && target) return { llm: openai, source: `${target.baseUrl} ${target.model}` };
   return { llm: null, source: "deterministic fallback (§5.1) — no LLM key set" };
 }
 
@@ -137,10 +154,10 @@ export async function pickWorkingLlm(): Promise<{ llm: Llm | null; source: strin
   const notes: string[] = [];
   const candidates: { llm: Llm | null; source: string }[] = [
     { llm: anthropicLlm(), source: `Anthropic ${DEFAULT_MODEL}` },
-    {
-      llm: openaiLlm(),
-      source: `${process.env["HUSH_LLM_BASE_URL"] ?? "?"} ${process.env["HUSH_LLM_MODEL"] ?? "?"}`,
-    },
+    (() => {
+      const t = openaiTarget();
+      return { llm: openaiLlm(), source: t ? `${t.baseUrl} ${t.model}` : "no OpenAI-compatible provider configured" };
+    })(),
   ];
   for (const c of candidates) {
     if (!c.llm) continue;
