@@ -130,6 +130,11 @@ Terminal, steps 6–7. Then back to tab 4 **after** the recompute.
 > the same pipeline. Agreed end was 1am… and it's still loud. Three consecutive windows over the
 > line, and it takes two affected flats agreeing before any one of them counts."
 
+If you have ten seconds spare, open `localhost:4600/meter` on your phone, let it calibrate, and
+clap. The window it posts is signed by the flat's agent and lands on the same topic the simulated
+ones do — that is the whole difference between "we simulated it" and "we simulated it because a
+party is loud, not because the path is missing".
+
 Point at the "reported by" line:
 
 > "And note who reports it: 402, the flat that was kept awake, using its own signed readings as the

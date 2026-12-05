@@ -289,8 +289,13 @@ each decision and warns when none came from the API, so this is visible rather t
 
 ### Cuts, decided now rather than at 04:00
 
-- **No real microphone path.** §8's Web Audio capture is cut; the simulated meter feeds the same
-  `READING` pipeline, and the README says so plainly. The violation logic is identical either way.
+- ~~**No real microphone path.**~~ **Un-cut on Dec 5.** `apps/web/meter.html` is §8's Web Audio
+  capture: `getUserMedia` → `AnalyserNode` → RMS → dBFS, a 10-second quiet baseline, "dB above
+  baseline". It POSTs its per-second samples to `/api/samples`, which runs them through the *same*
+  `windows()` and `readingMessage()` the demo uses and signs them with the flat's agent key — the
+  browser never holds a key. Proven on the live topic (seq 351, 352 from `402.hush-skyline.eth`).
+  The demo still uses simulated levels so the video needs no actual party; the violation rule cannot
+  tell the two apart, which is the point.
 - **No reverse flow, no recurring deals, no reputation-weighted quotes, no multi-building.** All
   stretch; all out.
 - **No approve-above-cap UI.** The guardrail returns `needs-human` and the demo script auto-approves

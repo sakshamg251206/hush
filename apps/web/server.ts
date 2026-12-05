@@ -13,6 +13,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openStore } from "../agentd/src/store/index.js";
 import { liveBus } from "../agentd/src/bus/live.js";
+import { windows, readingMessage, type Sample } from "../agentd/src/meter/index.js";
+import { needHexKey } from "../../scripts/env.js";
 import "../../scripts/env.js";
 
 const PORT = Number(process.env["PORT"] ?? 4600);
@@ -37,6 +39,48 @@ const ready = bus
     console.error(`replay failed — serving an empty cache: ${String(err)}`);
   });
 
+/**
+ * The meter page measures; the flat's agent signs. A browser cannot hold a flat's
+ * agent key — the keys live in .env on this machine — so the page sends the
+ * per-second samples it heard and this endpoint turns them into the same signed
+ * READING the demo publishes, through the same `windows()` and `readingMessage()`.
+ * The microphone is a new source for the pipeline, not a second pipeline.
+ *
+ * Bound to localhost, and it will only sign for a flat in this building whose key
+ * is already in .env. It is a demo instrument, not an API: anyone who can reach
+ * this port can post readings as any flat here, which is exactly the trust
+ * assumption CLAUDE.md §13 states about meters.
+ */
+async function postSamples(body: string): Promise<[number, Record<string, string>, string]> {
+  const building = process.env["HUSH_BUILDING_NAME"];
+  const parsed = JSON.parse(body) as { flat?: unknown; dealId?: unknown; samples?: unknown };
+  const flat = String(parsed.flat ?? "");
+  const dealId = String(parsed.dealId ?? "");
+  const label = flat.split(".")[0] ?? "";
+  if (!building || !flat.endsWith(`.${building}`) || !/^[0-9]{1,4}$/.test(label))
+    return json({ error: `flat must be a label in ${building ?? "this building"}` });
+  if (!store.deal(dealId)) return json({ error: `no deal ${dealId} on this topic` });
+  const samples = (Array.isArray(parsed.samples) ? parsed.samples : []).map((x) => {
+    const s = x as { ts?: unknown; db?: unknown };
+    return { ts: String(s.ts ?? ""), db: Number(s.db) } satisfies Sample;
+  });
+  if (!samples.length) return json({ error: "no samples" });
+  let key: `0x${string}`;
+  try {
+    key = needHexKey(`HUSH_AGENT_${label}_PK`);
+  } catch {
+    return json({ error: `this machine holds no agent key for flat ${label}` });
+  }
+  const published = [];
+  // `windows()` throws on a sample outside 0..140 dB rather than clamping it,
+  // so a broken microphone fails loudly instead of posting quiet evidence.
+  for (const w of windows(samples)) {
+    const res = await bus.publish(readingMessage(dealId, flat, w), key);
+    published.push({ maxDb: w.maxDb, avgDb: w.avgDb, n: w.n, seq: res.sequenceNumber, hashscan: res.hashscan });
+  }
+  return json({ published });
+}
+
 const json = (body: unknown): [number, Record<string, string>, string] => [
   200,
   { "content-type": "application/json", "cache-control": "no-store" },
@@ -51,6 +95,28 @@ const server = createServer((req, res) => {
       if (url.pathname === "/") {
         const html = await readFile(join(here, "index.html"), "utf8");
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
+        return;
+      }
+      if (url.pathname === "/meter") {
+        const html = await readFile(join(here, "meter.html"), "utf8");
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
+        return;
+      }
+      if (url.pathname === "/api/samples" && req.method === "POST") {
+        const chunks: Buffer[] = [];
+        for await (const c of req) chunks.push(c as Buffer);
+        const [status, headers, out] = await postSamples(Buffer.concat(chunks).toString("utf8"));
+        res.writeHead(status, headers).end(out);
+        return;
+      }
+      if (url.pathname === "/api/flats") {
+        // Only flats this machine can actually sign for appear in the meter.
+        const names = Object.keys(process.env)
+          .map((k) => /^HUSH_AGENT_([0-9]{1,4})_PK$/.exec(k)?.[1])
+          .filter((x): x is string => !!x)
+          .sort();
+        const [status, headers, out] = json({ building: process.env["HUSH_BUILDING_NAME"] ?? null, flats: names });
+        res.writeHead(status, headers).end(out);
         return;
       }
       if (url.pathname === "/api/context") {

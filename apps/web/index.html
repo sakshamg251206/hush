@@ -357,6 +357,15 @@
   .controls .group .ghost { min-width: 2.6rem; text-align: center; }
   .controls .hint { margin-left: auto; }
   .part { padding-top: 2.4rem; }
+  .how { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .how article { border: 1px solid var(--line); border-radius: 14px; background: var(--night-2); padding: 1.2rem 1.3rem; }
+  .how h3 { margin: 0 0 0.6rem; font: 400 1.25rem/1.2 var(--serif); color: var(--window); }
+  .how p { margin: 0 0 0.7rem; font-size: 0.92rem; color: var(--muted); }
+  .how p:last-child { margin-bottom: 0; }
+  .how b { color: var(--text); font-weight: 500; }
+  .how em { color: var(--text); font-style: italic; }
+  .how .mono { color: var(--text); font-size: 0.85em; }
+  .how .warn { color: var(--noise); font-size: 0.85rem; }
   .parthead { margin: 0; font: 400 1.5rem/1.1 var(--serif); }
   .partsub { margin: 0.3rem 0 1rem; color: var(--muted); font-size: 0.85rem; max-width: 70ch; }
   .part details { margin-top: 0; border-top: 1px solid var(--line); }
@@ -381,6 +390,7 @@
     .captions { font-size: 1.15rem; }
     .intro .panes { grid-template-columns: minmax(0, 1fr); }
     .log li { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+    .how { grid-template-columns: minmax(0, 1fr); }
   }
   @media (prefers-reduced-motion: reduce) {
     * { animation: none !important; transition-duration: 0.01ms !important; }
@@ -393,6 +403,7 @@
   <span class="grow"></span>
   <span class="addr" id="addr"></span>
   <label class="addr">night <select id="pick"></select></label>
+  <a class="addr" href="/meter">the meter</a>
 </header>
 
 <main class="stage">
@@ -446,6 +457,85 @@
 </main>
 
 <div class="sheetwrap">
+  <section class="part">
+    <h2 class="parthead">How this actually works</h2>
+    <p class="partsub">Five flats in one building, no committee and no landlord. This is the whole mechanism, in the order a neighbour meets it.</p>
+    <div class="how">
+      <article>
+        <h3>1 · What a flat sets up, once</h3>
+        <p>
+          A flat gets a name under the building — <span class="mono">402.hush-skyline.eth</span> — and
+          an agent with its own key. The owner fills in four things and then stops thinking about it:
+          <b>quiet hours</b>, a <b>floor</b> (never sell a quiet hour below this), a <b>ceiling</b>
+          (above this, wake me up and ask), and <b>how they want to be paid</b>.
+        </p>
+        <p>
+          Those live in the flat's own ENS records, so any neighbour's agent can read them without
+          asking anyone. What stays on the owner's own machine is the <b>reason</b> — "exam Sunday
+          9am", "baby", "works nights". That never leaves. Only a price and a line you'd be happy to
+          say out loud ever get published.
+        </p>
+      </article>
+      <article>
+        <h3>2 · Asking, and haggling</h3>
+        <p>
+          Flat 302 wants a loud night. Its agent posts the request to the building's public topic —
+          not to five individual people, so nobody has to knock on a door or be the one who complains.
+        </p>
+        <p>
+          Each neighbour's agent prices <em>its own</em> owner's night and answers. The host's agent
+          adds them up. If the total is over the budget its owner set, its own guardrail refuses and
+          it counters; each neighbour's guardrail then checks the counter against that flat's floor.
+          Above the owner's cap it stops entirely and asks a person. Four rounds, then it gives up.
+        </p>
+      </article>
+      <article>
+        <h3>3 · Where the money comes from, and how it leaves</h3>
+        <p>
+          Every flat holds <b>hUSDC</b> on Hedera — the building's own token, airdropped at setup;
+          in a real block it would be whatever the society already uses.
+        </p>
+        <p>
+          Nothing is deducted later. The moment everyone agrees, the host's agent moves the whole
+          sum <b>plus a bond of half again</b> into an escrow account for that one night. That
+          account takes <b>two of three keys</b> — host, HUSH, building admin — so neither side can
+          empty it alone.
+        </p>
+        <p>
+          In the same minute it creates a <b>scheduled transfer</b> that fires on its own at the
+          agreed end, with every signature collected up front. That is the auto-deduction: at
+          01:03 the money moves with every phone asleep and nobody's app open. If a neighbour's ENS
+          record asks for a different token, that leg is swapped on Uniswap and sent on Sepolia.
+        </p>
+      </article>
+      <article>
+        <h3>4 · Who decides it was too loud</h3>
+        <p>
+          Not the host, and not us. Each affected flat runs the meter on its own phone. It calibrates
+          against <em>that room's</em> quiet floor for ten seconds, then reports how far above it the
+          room is, once a second, in thirty-second windows — <b>never any audio</b>, just a number
+          and a hash of the numbers. The flat's own agent signs each window onto the same public log.
+        </p>
+        <p>
+          A night is broken when it is still loud for <b>three windows in a row</b> past the agreed
+          end, or over the agreed level. Several meters are running, all timestamped to the same
+          window boundaries, so they can be compared against each other rather than trusted one at a
+          time. When that happens the pending payout is deleted before it fires and rewritten: the
+          bond goes to the flats that were kept awake instead of back to the host.
+        </p>
+        <p class="warn">
+          A phone mic is relative, not certified, and a neighbour could hold one next to a speaker.
+          Multiple meters, a public log and signed windows make that visible; they don't make it
+          impossible. We don't claim they do.
+        </p>
+      </article>
+    </div>
+    <p class="partsub" style="margin-top:1.2rem">
+      <a href="/meter">Open the meter</a> on this machine or a phone on the same network, pick a flat,
+      and make some noise — the readings it posts are the same signed messages the story above replays.
+    </p>
+  </section>
+
   <section class="part" id="receiptpart" hidden>
     <h2 class="parthead">The receipt</h2>
     <p class="partsub">What each flat was actually paid, and the transaction that paid it.</p>

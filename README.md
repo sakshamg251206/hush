@@ -193,7 +193,9 @@ Honesty here is cheap and the alternative is embarrassing.
   neighbour could make noise next to their own phone. Mitigations shown: multiple meters must agree,
   readings are signed and public, windows are hashed. Not solved: hardware attestation. For the demo
   the levels are **simulated** through the identical pipeline — the violation rule cannot tell the
-  difference, which is exactly why that is acceptable.
+  difference, which is exactly why that is acceptable. The real microphone is at `/meter`: it
+  measures in the browser and posts per-second samples to the host, which windows, signs and
+  publishes them exactly as the demo does. A browser is never given an agent key.
 - **The cross-chain leg trusts our treasury.** A Hedera payout owed in a Sepolia token is paid to the
   HUSH treasury on Hedera and forwarded on Sepolia. Both legs are logged under one `dealId`. This is
   a hackathon simplification, not a bridge.

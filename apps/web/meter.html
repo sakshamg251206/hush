@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<title>HUSH — the meter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --night: #0b0d1a; --night-2: #141833; --line: #262b52; --edge: #5a649c;
+    --window: #ffb547; --quiet: #7c93ff; --noise: #ff5c7a; --money: #3ddc97;
+    --text: #edefff; --muted: #8b90b8;
+    --serif: "Instrument Serif", ui-serif, Georgia, serif;
+    --sans: Inter, system-ui, -apple-system, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+    --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--night); color: var(--text);
+    font: 16px/1.6 var(--sans); font-variant-numeric: tabular-nums;
+    display: flex; flex-direction: column; align-items: center; padding: 1.4rem;
+  }
+  a { color: var(--window); }
+  :focus-visible { outline: 2px solid var(--window); outline-offset: 3px; border-radius: 6px; }
+  .wrap { width: min(100%, 30rem); }
+  h1 { margin: 0; font: 400 2rem/1.1 var(--serif); }
+  .sub { color: var(--muted); font-size: 0.9rem; margin: 0.4rem 0 1.4rem; }
+  label { display: block; font-size: 0.8rem; color: var(--muted); margin: 0 0 0.3rem; }
+  select, button { font: inherit; color: inherit; }
+  select {
+    width: 100%; background: var(--night-2); border: 1px solid var(--edge);
+    border-radius: 10px; padding: 0.6rem 0.7rem; margin-bottom: 0.9rem;
+  }
+  button {
+    width: 100%; border: 0; border-radius: 12px; padding: 0.95rem 1rem; font-weight: 600;
+    background: var(--window); color: #231603; box-shadow: 0 0 24px rgba(255, 181, 71, 0.3);
+    transition: transform 0.16s var(--spring), opacity 0.2s;
+  }
+  button:active { transform: scale(0.97); }
+  button[disabled] { opacity: 0.45; box-shadow: none; }
+  button.stop { background: transparent; border: 1px solid var(--edge); color: var(--text); box-shadow: none; }
+
+  .dial { position: relative; margin: 1.6rem 0 0.6rem; text-align: center; }
+  .big { font: 400 5.4rem/1 var(--serif); letter-spacing: -0.02em; }
+  .big.over { color: var(--noise); }
+  .unit { color: var(--muted); font-size: 0.85rem; }
+  .bar { height: 12px; border-radius: 999px; background: #10142b; border: 1px solid var(--edge); overflow: hidden; position: relative; margin-top: 1rem; }
+  .fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--quiet), var(--window)); transition: width 0.25s linear, background 0.3s; }
+  .fill.over { background: linear-gradient(90deg, var(--window), var(--noise)); }
+  .limit { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--noise); }
+
+  .state {
+    margin-top: 1.4rem; padding: 0.9rem 1rem; border: 1px solid var(--line);
+    border-radius: 12px; background: var(--night-2); font-size: 0.9rem;
+  }
+  .state b { color: var(--window); font-weight: 500; }
+  .rows { margin-top: 1rem; font-family: var(--mono); font-size: 0.74rem; color: var(--muted); }
+  .rows div { padding: 0.35rem 0; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 0.6rem; }
+  .rows a { text-decoration: none; }
+  .err { color: var(--noise); }
+  footer { margin-top: 2rem; color: var(--muted); font-size: 0.78rem; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <h1>The meter</h1>
+  <p class="sub">
+    Your phone listens, calibrates against your own quiet room, and your flat's agent signs what it
+    heard onto the building's public log. It never records or uploads audio — only a loudness number
+    per second, and a hash of those numbers.
+  </p>
+
+  <label for="flat">Which flat is this?</label>
+  <select id="flat"></select>
+
+  <label for="deal">Which night is it metering?</label>
+  <select id="deal"></select>
+
+  <div class="dial">
+    <div class="big" id="db">—</div>
+    <div class="unit" id="unit">press start, then stay quiet for ten seconds</div>
+    <div class="bar"><div class="fill" id="fill"></div><div class="limit" id="limit" hidden></div></div>
+  </div>
+
+  <button id="go">Start listening</button>
+  <div class="state" id="state">Nothing is being measured yet.</div>
+  <div class="rows" id="rows"></div>
+
+  <footer>
+    Phone microphones give relative, not certified, levels — this reads dB above <em>your</em> quiet
+    baseline, which is why the calibration matters. <a href="/">Back to the building</a>
+  </footer>
+</div>
+
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  let ctx = null, stream = null, timer = null, posting = false;
+  let baseline = null;              // the room's own floor, in dBFS
+  let buffer = [];                  // one sample a second, waiting for its window
+  let limitDb = 85;
+
+  /** Root-mean-square of a frame, as dBFS. Silence is very negative; loud is near 0. */
+  function dbfs(buf) {
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    const rms = Math.sqrt(sum / buf.length);
+    return 20 * Math.log10(Math.max(rms, 1e-8));
+  }
+
+  async function flats() {
+    const { building, flats } = await (await fetch("/api/flats")).json();
+    $("flat").replaceChildren(...flats.map((l) => {
+      const o = el("option", null, `Flat ${l}`);
+      o.value = `${l}.${building}`;
+      return o;
+    }));
+    const deals = await (await fetch("/api/deals")).json();
+    const open = deals.filter((d) => d.messages > 4);
+    $("deal").replaceChildren(...open.map((d, i) => {
+      const o = el("option", null, `${i === 0 ? "latest — " : ""}Flat ${d.host.split(".")[0]}, ${d.status}`);
+      o.value = d.dealId;
+      return o;
+    }));
+    if (!open.length) {
+      $("state").textContent = "No deal on the topic yet. Run pnpm demo first, then come back.";
+      $("go").disabled = true;
+    } else {
+      const d = await (await fetch(`/api/deal?id=${encodeURIComponent(open[0].dealId)}`)).json();
+      limitDb = d.deal?.max_db ?? 85;
+      $("limit").style.left = `${Math.min(100, limitDb)}%`;
+      $("limit").hidden = false;
+    }
+  }
+
+  async function start() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    } catch (err) {
+      $("state").replaceChildren(el("span", "err", "No microphone. Allow access in the browser, or use a page served over https or localhost."));
+      return;
+    }
+    ctx = new AudioContext();
+    const src = ctx.createMediaStreamSource(stream);
+    const node = ctx.createAnalyser();
+    node.fftSize = 2048;
+    src.connect(node);
+    const frame = new Float32Array(node.fftSize);
+
+    const calib = [];
+    $("go").textContent = "Stop";
+    $("go").className = "stop";
+    $("unit").textContent = "calibrating — stay quiet";
+
+    timer = setInterval(async () => {
+      node.getFloatTimeDomainData(frame);
+      const level = dbfs(frame);
+      if (baseline === null) {
+        calib.push(level);
+        $("db").textContent = String(10 - calib.length);
+        if (calib.length >= 10) {
+          // The room's own floor. Everything after this is measured against it,
+          // which is what makes two different phones comparable at all.
+          baseline = calib.reduce((a, b) => a + b, 0) / calib.length;
+          $("unit").textContent = `dB above your baseline (${baseline.toFixed(1)} dBFS)`;
+          $("state").textContent = "Listening. Readings are signed and posted every 30 seconds.";
+        }
+        return;
+      }
+      const above = Math.max(0, Math.min(140, level - baseline));
+      $("db").textContent = above.toFixed(0);
+      $("db").classList.toggle("over", above > limitDb);
+      $("fill").style.width = `${Math.min(100, above)}%`;
+      $("fill").classList.toggle("over", above > limitDb);
+      buffer.push({ ts: new Date().toISOString(), db: Math.round(above * 10) / 10 });
+      if (buffer.length >= 30) await flush();
+    }, 1000);
+  }
+
+  /** Hand a full window to the flat's agent, which signs it and puts it on HCS. */
+  async function flush() {
+    if (posting || !buffer.length) return;
+    posting = true;
+    const samples = buffer;
+    buffer = [];
+    try {
+      const res = await fetch("/api/samples", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ flat: $("flat").value, dealId: $("deal").value, samples }),
+      });
+      const out = await res.json();
+      if (out.error) {
+        $("state").replaceChildren(el("span", "err", out.error));
+      } else {
+        for (const p of out.published ?? []) {
+          const row = el("div");
+          row.append(el("span", null, `${p.maxDb} dB peak · ${p.n} samples`));
+          const a = el("a", null, `seq ${p.seq}`);
+          a.href = p.hashscan;
+          a.target = "_blank";
+          a.rel = "noreferrer";
+          row.append(a);
+          $("rows").prepend(row);
+        }
+      }
+    } catch (err) {
+      $("state").replaceChildren(el("span", "err", `Could not post that window: ${String(err)}`));
+    } finally {
+      posting = false;
+    }
+  }
+
+  async function stop() {
+    clearInterval(timer);
+    timer = null;
+    await flush();                        // a part window is still evidence
+    stream?.getTracks().forEach((t) => t.stop());
+    await ctx?.close();
+    ctx = null; baseline = null;
+    $("go").textContent = "Start listening";
+    $("go").className = "";
+    $("db").textContent = "—";
+    $("fill").style.width = "0%";
+    $("unit").textContent = "press start, then stay quiet for ten seconds";
+    $("state").textContent = "Stopped. Everything posted is on the log for good.";
+  }
+
+  $("go").addEventListener("click", () => (timer ? stop() : start()));
+  flats().catch((err) => { $("state").replaceChildren(el("span", "err", String(err))); });
+</script>
+</html>
