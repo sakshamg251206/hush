@@ -80,6 +80,46 @@
   .ghost:hover { border-color: var(--quiet); color: var(--text); }
   .ghost[aria-pressed="true"] { border-color: var(--window); color: var(--window); }
 
+  /* ── hero ─────────────────────────────────────────────
+     The page used to open on the building at 1am, which is beautiful and
+     means nothing to somebody who has never heard of any of this. The modal
+     intro only fires once per browser, so a second visit landed straight in
+     escrow and dB. This band is always here and says, in words a neighbour
+     would use, what the thing is for. */
+  .hero {
+    position: relative; z-index: 1;
+    max-width: 1440px; margin: 0 auto; padding: 2.6rem 1.6rem 0.6rem;
+  }
+  .hero h1 {
+    margin: 0; max-width: 20ch;
+    font: 400 clamp(2.1rem, 5.2vw, 3.6rem)/1.05 var(--serif);
+    letter-spacing: -0.01em;
+  }
+  .hero h1 em { font-style: italic; color: var(--window); }
+  .hero .pitch { margin: 0.9rem 0 0; max-width: 56ch; font-size: 1.02rem; color: var(--text); opacity: 0.86; }
+  .hero .steps {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem;
+    margin: 1.7rem 0 0; padding: 0; list-style: none;
+  }
+  .hero .steps li {
+    border: 1px solid var(--line); border-radius: 14px; background: var(--night-2);
+    padding: 1rem 1.15rem;
+  }
+  .hero .steps b {
+    display: flex; align-items: baseline; gap: 0.5rem;
+    font: 400 1.18rem/1.2 var(--serif); font-weight: 400;
+  }
+  .hero .steps b i {
+    font-style: normal; font-family: var(--mono); font-size: 0.7rem;
+    color: var(--quiet); border: 1px solid var(--edge); border-radius: 999px;
+    padding: 0.05rem 0.45rem; flex: none;
+  }
+  .hero .steps p { margin: 0.45rem 0 0; font-size: 0.88rem; color: var(--muted); }
+  .hero .cta { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-top: 1.5rem; }
+  .hero .cta .play { padding: 0.7rem 1.3rem; font-size: 1rem; }
+  .hero .small { margin: 1.1rem 0 0; font-size: 0.78rem; color: var(--muted); max-width: 70ch; }
+  .hero .small b { color: var(--text); font-weight: 500; }
+
   /* ── stage ────────────────────────────────────────────── */
   .stage {
     position: relative; z-index: 1;
@@ -392,6 +432,8 @@
     .intro .panes { grid-template-columns: minmax(0, 1fr); }
     .log li { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
     .how { grid-template-columns: minmax(0, 1fr); }
+    .hero { padding-top: 1.8rem; }
+    .hero .steps { grid-template-columns: minmax(0, 1fr); }
   }
   @media (prefers-reduced-motion: reduce) {
     * { animation: none !important; transition-duration: 0.01ms !important; }
@@ -433,6 +475,42 @@
   <span class="who" id="who"></span>
   <button class="ghost" id="connect" hidden>Connect wallet</button>
 </header>
+
+<section class="hero">
+  <h1>Their party is at 1am. Your exam is at <em>9</em>.</h1>
+  <p class="pitch">
+    Tonight you can complain, call the landlord, or lie there resenting them. HUSH gives every flat
+    a small agent that knows its own owner's week. They agree a price between themselves, hold the
+    money before the music starts, and pay it out when the night ends — and nobody has to knock on
+    a door.
+  </p>
+  <ol class="steps">
+    <li>
+      <b><i>1</i> You ask</b>
+      <p>Pick a night and how loud. Your flat's agent does the asking, so you are never the one
+         who brought it up.</p>
+    </li>
+    <li>
+      <b><i>2</i> They name a price</b>
+      <p>An exam, a night shift, a baby, or no reason to mind at all. Each agent prices its own
+         owner's night. Why they minded stays private — only the price is published.</p>
+    </li>
+    <li>
+      <b><i>3</i> It pays itself</b>
+      <p>The money is set aside before the party starts and sent when it ends. Go late or too
+         loud and it goes to the neighbours you kept awake instead.</p>
+    </li>
+  </ol>
+  <div class="cta">
+    <button class="play" id="herogo">Ask your building</button>
+    <button class="ghost" id="herowatch">Watch a night first</button>
+  </div>
+  <p class="small">
+    <b>This is a demonstration.</b> Five made-up residents, two public test networks, and a token
+    worth nothing. Everything below really happens on them — the names, the haggling, the money and
+    the payout are all real transactions you can open and check.
+  </p>
+</section>
 
 <main class="stage">
   <section>
@@ -1484,6 +1562,23 @@
   };
   $("introskip").addEventListener("click", () => dismiss(false));
   $("introplay").addEventListener("click", () => dismiss(true));
+
+  // The hero's two buttons are shortcuts to things already on the page, not a
+  // second way of doing them: "ask" lands you in the real form (and opens the
+  // wallet, because that is the first thing it would tell you to do anyway),
+  // "watch" replays the night that is already loaded.
+  $("herogo").addEventListener("click", () => {
+    dismiss(false);
+    const form = $("organise");
+    if (form.hidden) { $("scene").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (!session) void connect(); else $("f-date").focus();
+  });
+  $("herowatch").addEventListener("click", () => {
+    dismiss(false);
+    $("scene").scrollIntoView({ behavior: "smooth", block: "center" });
+    player.restart();
+  });
 
   boot().catch((err) => {
     console.error(err);
