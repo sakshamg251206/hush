@@ -291,7 +291,10 @@ Honesty here is cheap and the alternative is embarrassing.
   whether or not we are running — that is the whole point of `waitForExpiry`. But the cross-chain leg
   and the `SETTLED` message are owed by the daemon that funded the deal, and are not re-derived from
   the topic on boot. The daemon says which deals are in that state when it starts rather than
-  pretending otherwise.
+  pretending otherwise. A deal **held for owner approval** dies with the process too, and that
+  direction is at least the safe one: the commitment was never published, so nothing was spent
+  and the owner is asked again next time rather than having an old decision executed later on
+  their behalf.
 - **An accusation can suppress a later one.** A flat that is a party to a deal can publish one
   `VIOLATION`, and the store then refuses a second on the same deal. The host already refuses to
   forfeit its bond on a claim the readings do not support, and reputation is computed from the
