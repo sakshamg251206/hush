@@ -757,3 +757,32 @@ demanded before funding anything — while terms come only from messages the **h
 - **Restart recovery is still not built.** `hush-1796479461552`'s hold died with its process, and two
   older funded deals still owe a cross-chain leg that no process will now re-derive. Both are
   disclosed rather than fixed; the schedules themselves fire regardless.
+
+### 9e. The same race, a third time, with money behind it (02:57 IST)
+
+The re-run meant to close §9c's gap found a worse bug instead. Deal `hush-1796506038056`:
+
+```
+3643  402 → QUOTE 150                 its own published floor
+3645  502 → ACCEPT 402 at 150         plan A
+3647  502 → COUNTER 402 at 148        plan B, under that floor
+3648  ESCROWED 225 hUSDC              funded against plan A
+3649  402 → DECLINE "below what I can accept"
+```
+
+The host escrowed money for a flat that then refused the deal. `hostOnQuote` has always refused to
+plan twice — it returns nothing once an ACCEPT or COUNTER is on the log — but it reads that log from
+a cache the mirror node has not caught up with, and two QUOTEs arrived in one batch. Because the
+model is not deterministic the two plans disagreed, and the second undercut the floor the first had
+already agreed to.
+
+This is the third appearance of one race: the request rate limit, the duplicate accusation, and now
+the plan. All three are reads of a cache that cannot yet show this process's own publish, and all
+three are now closed at the same seam — a claim taken inside the daemon's serialised section before
+anything is signed. **The lesson worth keeping: a guard that re-reads shared state after acting is
+not a guard. HCS is the source of truth for history, never for what this process did a second ago.**
+
+The deal was allowed to settle rather than stranding its payout — it executed at expiry unattended
+and paid 402 through a second live Uniswap swap, [`0xb28ac711…`](https://sepolia.etherscan.io/tx/0xb28ac711feae0514a1707f4470d531999dc435c2f9e99550d7624deca588a410).
+It is an exhibit, not evidence: do not cite it as a clean negotiation, because a flat that was paid
+had declined.
