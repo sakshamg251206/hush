@@ -94,6 +94,17 @@ async function postSamples(body: string): Promise<[number, Record<string, string
   return json({ published });
 }
 
+/**
+ * The names this server will answer a signing request on. Loopback by default;
+ * HUSH_WEB_HOST adds whatever you deliberately exposed it as, so serving the
+ * meter to a phone still works but `evil.example` pointed at 127.0.0.1 does not.
+ */
+const ALLOWED_HOSTS = new Set(
+  ["localhost", "127.0.0.1", "[::1]", process.env["HUSH_WEB_HOST"]]
+    .filter((h): h is string => typeof h === "string" && h.length > 0)
+    .flatMap((h) => [`${h}:${PORT}`, h]),
+);
+
 const json = (body: unknown): [number, Record<string, string>, string] => [
   200,
   { "content-type": "application/json", "cache-control": "no-store" },
@@ -118,16 +129,23 @@ const server = createServer((req, res) => {
       if (url.pathname === "/api/samples" && req.method === "POST") {
         /**
          * This endpoint signs with a flat's agent key, so a page you happen to be
-         * visiting must not be able to reach it. A cross-site `fetch` or form POST
-         * can only send a *simple* request — no custom content type — and never
-         * carries a same-origin `Origin`. Demanding JSON and refusing a foreign
-         * `Origin` is what makes the browser preflight it and the preflight fail.
+         * visiting must not be able to reach it. Demanding JSON makes a cross-site
+         * `fetch` preflight, and this server answers no preflight.
+         *
+         * `Host` and `Origin` are both checked against ALLOWED_HOSTS rather than
+         * against each other. Comparing them is circular: under DNS rebinding the
+         * attacker's page resolves `evil.example` to 127.0.0.1, so the browser
+         * treats it as same-origin — no preflight is sent at all — and `Host` and
+         * `Origin` agree because the attacker chose both. A fixed list is the only
+         * one of the three the attacker does not control.
+         *
          * Network position is still not authentication: see postSamples.
          */
         const origin = req.headers.origin;
         if (
           req.headers["content-type"] !== "application/json" ||
-          (origin !== undefined && new URL(origin).host !== req.headers.host)
+          !ALLOWED_HOSTS.has(req.headers.host ?? "") ||
+          (origin !== undefined && !ALLOWED_HOSTS.has(new URL(origin).host))
         ) {
           res
             .writeHead(403, { "content-type": "application/json", "cache-control": "no-store" })
