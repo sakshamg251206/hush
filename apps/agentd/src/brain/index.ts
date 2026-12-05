@@ -140,6 +140,27 @@ export function planHost(brain: Brain, input: HostInput): Promise<Outcome<HostDe
           + quotes.filter((q) => !d.counters.some((c) => c.flat === q.flat)).reduce((a, q) => a + q.price, 0);
         if (total > budget) throw new Error(`counter plan totals ${total}, over budget ${budget}`);
       }
+      /**
+       * The prompt gives CANCEL exactly one ground: "even the floors do not fit
+       * the budget". That is arithmetic, so it is checkable — and a model got it
+       * wrong on the live topic, cancelling a night whose floors totalled 330
+       * against a budget of 400 and telling its neighbours in public that it
+       * could not afford them.
+       *
+       * The guardrails protect the owner's money; nothing protected the owner's
+       * *party*. A deal killed by a model that cannot add is not a judgement
+       * call, it is a false statement about a number we have in front of us —
+       * so it is rejected like any other invalid output, retried once, and then
+       * the deterministic plan decides instead.
+       *
+       * What a flat will actually accept is its floor, or its quote if it asked
+       * for less than its own floor.
+       */
+      if (d.action === "CANCEL") {
+        const reachable = quotes.reduce((a, q) => a + Math.min(q.price, q.floor), 0);
+        if (reachable <= budget)
+          throw new Error(`cancelled a reachable deal: floors total ${reachable}, within budget ${budget}`);
+      }
       if (d.action === "SHORTEN" && !(d.end > request.start && d.end <= request.end))
         throw new Error(`shortened end ${d.end} is not inside the requested window`);
       if (d.action === "MOVE" && !(d.end > d.start)) throw new Error("moved window ends before it starts");

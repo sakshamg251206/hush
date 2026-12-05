@@ -297,3 +297,39 @@ describe("finding a brain to use", () => {
     expect(anthropicLlm()).toBeNull();
   });
 });
+
+/**
+ * The guardrails protect the owner's money. Nothing protected the owner's
+ * *party* — and a model on the live topic cancelled a night whose floors
+ * totalled 330 against a budget of 400, announcing to its neighbours that it
+ * could not afford them. The prompt gives CANCEL one ground, and it is
+ * arithmetic.
+ */
+describe("a host may not cancel a night it can afford", () => {
+  const quotes = [
+    { flat: "402.b.eth", price: 200_000_000, floor: 150_000_000 },
+    { flat: "502.b.eth", price: 160_000_000, floor: 120_000_000 },
+  ];
+  const req = {
+    start: "2026-12-05T23:00:00.000Z",
+    end: "2026-12-06T01:00:00.000Z",
+    maxDb: 80,
+    kind: "party" as const,
+  };
+  const cancelling: Brain = { llm: async () => JSON.stringify({ action: "CANCEL", reason: "cannot afford it" }) };
+
+  it("rejects the cancel and falls back when the floors fit", async () => {
+    // Floors total 270, budget 400: a deal is reachable, so "cannot afford" is
+    // not a judgement, it is wrong.
+    const out = await planHost(cancelling, { request: req, quotes, budget: 400_000_000, owner: { context: "", allowDndQuotes: false } });
+    expect(out.source).toBe("fallback");
+    expect(out.decision.action).not.toBe("CANCEL");
+    expect(out.notes.join(" ")).toMatch(/reachable deal/);
+  });
+
+  it("accepts the cancel when they genuinely do not", async () => {
+    const out = await planHost(cancelling, { request: req, quotes, budget: 100_000_000, owner: { context: "", allowDndQuotes: false } });
+    expect(out.source).toBe("llm");
+    expect(out.decision.action).toBe("CANCEL");
+  });
+});

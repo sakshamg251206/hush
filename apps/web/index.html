@@ -2,6 +2,7 @@
 <html lang="en">
 <meta charset="utf-8" />
 <title>HUSH — the building settles its own noise</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%230b0d1a%27/%3E%3Crect x=%277%27 y=%278%27 width=%277%27 height=%277%27 fill=%27%23ffb547%27/%3E%3Crect x=%2718%27 y=%278%27 width=%277%27 height=%277%27 fill=%27%23262b52%27/%3E%3Crect x=%277%27 y=%2718%27 width=%277%27 height=%277%27 fill=%27%23262b52%27/%3E%3Crect x=%2718%27 y=%2718%27 width=%277%27 height=%277%27 fill=%27%237c93ff%27/%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1362,11 +1363,38 @@
     }
   }
 
-  /** Local wall-clock date+time from the form, as an instant the agents can read. */
-  const instantOf = (date, time, rollOver) => {
-    const d = new Date(`${date}T${time}`);
-    if (rollOver) d.setDate(d.getDate() + 1);
-    return d.toISOString();
+  /**
+   * The window the form means, as two instants the agents can read.
+   *
+   * Two roll-overs, and both of them are the normal case for a party rather
+   * than an edge case:
+   *
+   *  - "22:00 until 01:00" ends the next day. Obvious once said.
+   *  - "tonight at 01:15" is tomorrow. A person typing 01:15 against today's
+   *    date means the 01:15 that is a few hours away, not the one that has
+   *    already happened — and on this building 01:15 is exactly the window
+   *    worth asking for, so the most useful night to pick was the one most
+   *    likely to be rejected as already over. Caught by driving the form.
+   *
+   * The caller shows the resolved window, because quietly moving somebody's
+   * party by a day without telling them would be worse than the error was.
+   */
+  const windowOf = (date, from, until) => {
+    const start = new Date(`${date}T${from}`);
+    const end = new Date(`${date}T${until}`);
+    if (end <= start) end.setDate(end.getDate() + 1);
+    if (start.getTime() < Date.now()) {
+      start.setDate(start.getDate() + 1);
+      end.setDate(end.getDate() + 1);
+    }
+    return { start: start.toISOString(), end: end.toISOString(), start_: start, end_: end };
+  };
+
+  /** "Sun 01:15 → 01:19", in the reader's own clock. */
+  const niceWindow = (w) => {
+    const day = w.start_.toLocaleDateString(undefined, { weekday: "short" });
+    const hm = (d) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+    return `${day} ${hm(w.start_)} → ${hm(w.end_)}`;
   };
 
   async function ask(ev) {
@@ -1376,18 +1404,15 @@
     const from = $("f-from").value;
     const until = $("f-until").value;
     if (!date || !from || !until) { say("Pick a date and a window.", "bad"); return; }
-    // An until earlier than the from means the night crosses midnight, which is
-    // the usual case for a party and the whole reason quiet hours exist.
-    const start = instantOf(date, from, false);
-    const end = instantOf(date, until, until <= from);
+    const w = windowOf(date, from, until);
     const budget = Math.round(Number($("f-budget").value || 0) * 1e6);
     try {
-      say("Asking the building…");
+      say(`Asking the building about ${niceWindow(w)}…`);
       const { dealId } = await api("/api/request", {
-        flat: session.flat, start, end, maxDb: Number($("f-db").value), kind: $("f-kind").value,
+        flat: session.flat, start: w.start, end: w.end, maxDb: Number($("f-db").value), kind: $("f-kind").value,
         ...(budget > 0 ? { budget } : {}),
       });
-      say(`Asked. ${dealId} is on the building's log — the agents are answering now.`, "good");
+      say(`Asked for ${niceWindow(w)}. ${dealId} is on the building's log — the agents are answering now.`, "good");
       // Jump the page to the deal that was just created and let the existing
       // follower take it from there.
       await load(dealId);
