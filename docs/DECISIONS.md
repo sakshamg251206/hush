@@ -500,3 +500,17 @@ counted QUOTEs from names outside the building toward "everyone has answered".
 - Approvals arrive on stdin (`approve <dealId>`). The rule is what matters and it is tested; a
   phone notification is the same decision from a better place.
 - Meter, violation and settlement still only run inside `demo-run.ts`.
+- **One deal can hold for approval twice**, and a live run does: once on the plan (270 > cap, before
+  any COUNTER or ACCEPT is sent) and once on the funding (the same 270, now agreed). They are
+  genuinely different commitments — "go and agree these numbers" is not "pay this bill" — so this is
+  left as it is rather than quietly collapsed into one. It is still two notifications for one night
+  and an owner would resent the second. Collapse it only by making the first approval carry forward
+  explicitly, never by dropping the funding check.
+
+### Proven on the live topic (2026-12-05, deal `hush-1796464009137`)
+
+Five agents, one process, nothing scripted. `pnpm ask 302` published a REQUEST and exited; everything
+after it was the agents reading the topic. Four neighbours priced it from their own owners' nights
+(seq 379–382), the host held for its owner at the cap, and on approval accepted 201, 301 and 502 at
+their quotes and countered 402 (seq 383–386). 402's own guardrail took the counter at exactly its
+published floor — `offer 150000000 >= floor 150000000`, seq 387 — and the host arrived at funding.
