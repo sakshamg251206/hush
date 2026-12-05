@@ -32,13 +32,31 @@ So:
 
 ---
 
-## The run that has not happened yet
+## The run, and the three things that decide whether it works
 
-The daemon's violation → re-split → Uniswap → `SETTLED` → `hush.rep` tail is written and unit-tested
-but **has never fired on the live path**. Until it does, the honest sentence is "the swap is proven on
-chain, by the script". This is how to fix that.
+The tail — violation → re-split → Uniswap → `SETTLED` → `hush.rep` — **has now fired on the live
+path**: deal `hush-1796502437673`, 6 Dec 02:03 IST, written up in `docs/DECISIONS.md` §9. This is how
+to do it again, and the three constraints that made the first two attempts fail.
 
-Do it after 23:00 IST. Budget 20 minutes.
+**1. The window must be inside somebody's quiet hours.** The table above. Nothing else matters if
+this is wrong: every agent correctly quotes zero and there is nothing to escrow, violate or settle.
+
+**2. Host the flat that makes the bill fit under the cap.** Each flat's budget is 300 hUSDC and its
+cap is 250 (`config/flats/*.json`). Over the cap the deal *stops* and asks its owner, which is
+correct behaviour and a dead end if nobody is awake to answer. After 01:15 all of 402 (150), 502
+(120) and 302 (60) charge, so:
+
+| host | bill | what happens |
+|---|---|---|
+| **502** | 402 + 302 = **210** | under the cap, funds itself, **and 402 is paid in ETH so Uniswap fires**. This is the one to use |
+| 402 | 502 + 302 = 180 | under the cap, but 402 is unpaid and the Uniswap leg never runs |
+| 302 | 402 + 502 = 270 | over the cap — holds for an owner |
+| 301 or 201 | 330 | over the 300 budget; the host counters to floors, still 330, and correctly cancels |
+
+**3. One REQUEST per flat per hour, counted off the topic.** Rehearsing burns it. `pnpm claim --list`
+does not show this; the refusal does (`rate.request: last REQUEST was 2819s ago`). Plan to wait.
+
+Budget 20 minutes once those three line up.
 
 ```bash
 # 1. One terminal. Watch this; it is the demo.
