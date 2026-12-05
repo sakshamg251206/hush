@@ -24,10 +24,21 @@ Open these tabs in this order so you never type a URL on camera:
 5. the Etherscan tx — paste the id the run prints at step 9
 6. the terminal running `pnpm demo`
 
-Open on `localhost:4600`, not the terminal. The page states what HUSH is in one sentence, then shows
-the building with each flat's asked / settled-on / paid figures and the six steps of the night in
-plain English, each with its own explorer link. Give it the first 20 seconds before you start the
-run — it is the only screen that explains the product without you narrating it.
+Open on `localhost:4600`, not the terminal, and **press "Play the night"**. The page is the building
+seen from the street at 1am: windows light up as agents answer, speech bubbles carry their prices,
+coins fly into the escrow vault at the base, a thermometer runs up the side during the party and
+turns coral when it goes over, and the coins fly back out at settlement. One serif caption per beat
+explains what is happening, and the story panel on the right mirrors every beat with a `proof` chip
+that opens the signed message behind it.
+
+It replays a **real settled night off the log**, so it needs no network luck and nothing is faked —
+and when a deal is actually running it follows that one instead, and says which in the corner.
+
+Controls: space pauses, arrows step, `1×`/`2×` for live judging. The owner-approval card stops the
+story dead and asks a human to approve — let it sit for a beat on camera, then click Approve.
+
+Give the page the first 40 seconds before you start the terminal run. It is the only screen that
+explains the product without you narrating it.
 
 Terminal at ~16pt, dark, window wide enough that no line wraps. The run prints every link; keep it
 visible so a judge can see you are not reading from a script of pre-baked URLs.
