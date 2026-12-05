@@ -195,7 +195,11 @@ Honesty here is cheap and the alternative is embarrassing.
   the levels are **simulated** through the identical pipeline — the violation rule cannot tell the
   difference, which is exactly why that is acceptable. The real microphone is at `/meter`: it
   measures in the browser and posts per-second samples to the host, which windows, signs and
-  publishes them exactly as the demo does. A browser is never given an agent key.
+  publishes them exactly as the demo does. A browser is never given an agent key. That host
+  endpoint signs, so it binds to loopback, refuses cross-origin requests, caps the body and the
+  sample count, and rejects any timestamp outside the last two minutes — evidence a flat's agent
+  signs should not be something another page, or a backdated one, can mint. Serving it to a phone
+  on your LAN (`HUSH_WEB_HOST=0.0.0.0`) opens a signing oracle to that network, deliberately.
 - **The cross-chain leg trusts our treasury.** A Hedera payout owed in a Sepolia token is paid to the
   HUSH treasury on Hedera and forwarded on Sepolia. Both legs are logged under one `dealId`. This is
   a hackathon simplification, not a bridge.

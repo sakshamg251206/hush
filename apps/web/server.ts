@@ -46,10 +46,12 @@ const ready = bus
  * READING the demo publishes, through the same `windows()` and `readingMessage()`.
  * The microphone is a new source for the pipeline, not a second pipeline.
  *
- * Bound to localhost, and it will only sign for a flat in this building whose key
- * is already in .env. It is a demo instrument, not an API: anyone who can reach
- * this port can post readings as any flat here, which is exactly the trust
- * assumption CLAUDE.md §13 states about meters.
+ * It will only sign for a flat in this building whose key is already in .env, and
+ * the server binds to loopback unless HUSH_WEB_HOST says otherwise — put a phone
+ * on it and you have deliberately opened a signing oracle to your LAN, because
+ * this is a demo instrument, not an API: anyone who can reach the port can post
+ * readings as any flat whose key lives here. That is the trust assumption
+ * CLAUDE.md §13 already states about meters, made explicit rather than implied.
  */
 async function postSamples(body: string): Promise<[number, Record<string, string>, string]> {
   const building = process.env["HUSH_BUILDING_NAME"];
@@ -60,11 +62,22 @@ async function postSamples(body: string): Promise<[number, Record<string, string
   if (!building || !flat.endsWith(`.${building}`) || !/^[0-9]{1,4}$/.test(label))
     return json({ error: `flat must be a label in ${building ?? "this building"}` });
   if (!store.deal(dealId)) return json({ error: `no deal ${dealId} on this topic` });
-  const samples = (Array.isArray(parsed.samples) ? parsed.samples : []).map((x) => {
+  const raw = Array.isArray(parsed.samples) ? parsed.samples : [];
+  // A window is 30 one-second samples; a flush that straddles a boundary spans
+  // two. More than that in one request is not a meter, so it is not signed.
+  if (!raw.length || raw.length > 60) return json({ error: "send 1..60 samples" });
+  const samples = raw.map((x) => {
     const s = x as { ts?: unknown; db?: unknown };
     return { ts: String(s.ts ?? ""), db: Number(s.db) } satisfies Sample;
   });
-  if (!samples.length) return json({ error: "no samples" });
+  // These timestamps become public evidence that a flat's agent signed, and the
+  // violation rule counts consecutive windows — so a backdated or far-future
+  // sample is not bad input, it is forged evidence. A meter reports what it just
+  // heard; anything outside the last two minutes did not come from one.
+  const now = Date.now();
+  const when = samples.map((s) => Date.parse(s.ts));
+  if (when.some((ms) => !Number.isFinite(ms) || ms < now - 120_000 || ms > now + 5_000))
+    return json({ error: "samples must be timestamped within the last two minutes" });
   let key: `0x${string}`;
   try {
     key = needHexKey(`HUSH_AGENT_${label}_PK`);
@@ -103,8 +116,39 @@ const server = createServer((req, res) => {
         return;
       }
       if (url.pathname === "/api/samples" && req.method === "POST") {
+        /**
+         * This endpoint signs with a flat's agent key, so a page you happen to be
+         * visiting must not be able to reach it. A cross-site `fetch` or form POST
+         * can only send a *simple* request — no custom content type — and never
+         * carries a same-origin `Origin`. Demanding JSON and refusing a foreign
+         * `Origin` is what makes the browser preflight it and the preflight fail.
+         * Network position is still not authentication: see postSamples.
+         */
+        const origin = req.headers.origin;
+        if (
+          req.headers["content-type"] !== "application/json" ||
+          (origin !== undefined && new URL(origin).host !== req.headers.host)
+        ) {
+          res
+            .writeHead(403, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ error: "cross-origin" }));
+          return;
+        }
+        // 60 samples of {ts,db} is well under 8 KiB. Stop reading rather than
+        // buffer whatever a caller feels like sending.
         const chunks: Buffer[] = [];
-        for await (const c of req) chunks.push(c as Buffer);
+        let size = 0;
+        for await (const c of req) {
+          size += (c as Buffer).length;
+          if (size > 8192) {
+            res
+              .writeHead(413, { "content-type": "application/json", "cache-control": "no-store" })
+              .end(JSON.stringify({ error: "body too large" }));
+            req.destroy();
+            return;
+          }
+          chunks.push(c as Buffer);
+        }
         const [status, headers, out] = await postSamples(Buffer.concat(chunks).toString("utf8"));
         res.writeHead(status, headers).end(out);
         return;
@@ -178,7 +222,9 @@ function safeBody(raw: string): unknown {
   }
 }
 
-server.listen(PORT, () => {
+// Loopback by default: /api/samples signs with a flat's agent key, so exposing
+// this port is a decision, not a default.
+server.listen(PORT, process.env["HUSH_WEB_HOST"] ?? "127.0.0.1", () => {
   console.log(`HUSH dashboard  http://localhost:${PORT}`);
   console.log(`replaying the building topic from HCS…`);
 });
