@@ -188,6 +188,26 @@ export function planHost(brain: Brain, input: HostInput): Promise<Outcome<HostDe
         const total = d.counters.reduce((a, c) => a + c.price, 0)
           + quotes.filter((q) => !d.counters.some((c) => c.flat === q.flat)).reduce((a, q) => a + q.price, 0);
         if (total > budget) throw new Error(`counter plan totals ${total}, over budget ${budget}`);
+        /**
+         * A counter below a flat's published floor is not a hard bargain, it is
+         * a wasted round. The floor is on that flat's own ENS record and is
+         * handed to the model in `quotes`; the prompt already says countering
+         * under it is pointless. It was the one rule here nobody checked, and on
+         * the live topic a host countered three neighbours at 30, 100 and 100
+         * against floors of 60, 150 and 120 — all three refused inside a second
+         * and the night collapsed to the single flat that had quoted nothing.
+         *
+         * Rejected rather than clamped: raising a price silently would break the
+         * budget total checked just above. One retry, then `fallbackHostPlan`
+         * counters to the floors, which is what the README describes.
+         */
+        const under = d.counters
+          .map((c) => ({ c, q: quotes.find((q) => q.flat === c.flat) }))
+          .filter((x) => x.q !== undefined && x.c.price < x.q.floor);
+        if (under.length)
+          throw new Error(
+            `countered below published floors: ${under.map((x) => `${x.c.flat} at ${x.c.price} under ${x.q!.floor}`).join(", ")}`,
+          );
       }
       /**
        * The prompt gives CANCEL exactly one ground: "even the floors do not fit

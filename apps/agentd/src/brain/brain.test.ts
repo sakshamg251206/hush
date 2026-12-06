@@ -304,6 +304,42 @@ describe("planHost", () => {
   });
 });
 
+describe("a host may not haggle below a published floor", () => {
+  const quotes = [
+    { flat: "402.x.eth", price: 150_000_000, floor: 150_000_000 },
+    { flat: "302.x.eth", price: 60_000_000, floor: 60_000_000 },
+    { flat: "301.x.eth", price: 0, floor: 0 },
+  ];
+  const owner = { context: "", allowDndQuotes: true };
+  const input = { request: saturdayNight, budget: 150_000_000, quotes, owner };
+
+  it("rejects a counter under the flat's own floor and falls back to one that is not", async () => {
+    // Exactly what happened on the live topic: 30 against a floor of 60.
+    const s = stub(
+      '{"action":"COUNTER","counters":[{"flat":"302.x.eth","price":30000000},{"flat":"402.x.eth","price":100000000}],"reason":"too dear"}',
+    );
+    const out = await planHost(s.brain, input);
+    expect(s.calls).toBe(2);
+    expect(out.source).toBe("fallback");
+    expect(out.notes.join(" ")).toMatch(/below published floors/);
+    if (out.decision.action === "COUNTER")
+      for (const c of out.decision.counters) {
+        const q = quotes.find((x) => x.flat === c.flat);
+        expect(c.price).toBeGreaterThanOrEqual(q!.floor);
+      }
+  });
+
+  it("accepts a counter that lands exactly on the floor", async () => {
+    const s = stub('{"action":"COUNTER","counters":[{"flat":"402.x.eth","price":150000000},{"flat":"302.x.eth","price":0}],"reason":"ok"}');
+    const out = await planHost(s.brain, { ...input, budget: 300_000_000 });
+    // 302's floor is 60m, so a counter of 0 is still under it and must be refused.
+    expect(out.source).toBe("fallback");
+    const s2 = stub('{"action":"COUNTER","counters":[{"flat":"402.x.eth","price":150000000}],"reason":"ok"}');
+    const ok = await planHost(s2.brain, { ...input, budget: 300_000_000 });
+    expect(ok.source).toBe("llm");
+  });
+});
+
 describe("extractJson", () => {
   it("survives a fence and a sentence around the object", () => {
     expect(extractJson('Sure!\n```json\n{"a":1}\n```')).toEqual({ a: 1 });
