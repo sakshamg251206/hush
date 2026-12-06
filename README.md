@@ -1,13 +1,48 @@
 # HUSH — neighbours' agents negotiate noise
 
-> Coase showed that neighbours could settle a noise dispute by paying each other. Almost nobody does,
-> because asking five neighbours is awkward, slow, and nobody trusts the other side to pay or to keep
-> their word. **HUSH gives every flat an agent that prices its own peace and quiet, negotiates,
-> escrows, measures and settles — automatically.**
+![testnets only](https://img.shields.io/badge/chains-Hedera%20testnet%20%C2%B7%20Sepolia-blue)
+![tests](https://img.shields.io/badge/tests-366%20passing-brightgreen)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
+![no mainnet keys](https://img.shields.io/badge/mainnet%20keys-none-lightgrey)
 
-ETHGlobal **Agentic Markets** · solo build · **Hedera · ENS · Uniswap** · testnets only.
+> **Answer-first:** HUSH gives every flat in a building an AI agent with its own ENS name, its own
+> price for peace and quiet, and its own wallet limits. The agents negotiate a noise window with
+> each other over a public Hedera topic, escrow the money, measure the noise, and settle
+> automatically — paying each neighbour in the token its ENS record asks for.
 
-### ▶ [See it live, with nothing of ours in the way →](https://sakshamg251206.github.io/hush/)
+> **Judges — the three strongest clicks, in order:**
+>
+> 1. **[The proof page →](https://sakshamg251206.github.io/hush/)** — static, no server, no keys.
+>    *Your* browser resolves the flats from ENS, reads the Hedera topic, and verifies every
+>    signature against the `hush.agent` key ENS publishes. Nothing of ours is in the way.
+> 2. **[One night, start to finish](#one-night-start-to-finish-on-6-dec-2026)** — a real deal with
+>    every transaction linked: two flats pricing the same hour at **510 and 60**, a counter down to
+>    a published floor, escrow, a violation, and an unattended payout.
+> 3. **[The Uniswap v4 leg](https://sepolia.etherscan.io/tx/0xf91cfe08afffd5562c66cbd40802bbf19d5e3110d5d8bbec5db912c1f62b240c)**
+>    — 225 hUSDC became ETH because one neighbour's ENS text record asked for it.
+
+**Built for:** [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarkets) — Dec 2026
+· solo build
+**Tracks:** Hedera · ENS · Uniswap · **testnets only, no mainnet keys anywhere**
+**Live, keyless proof page:** **https://sakshamg251206.github.io/hush/**
+**Interactive app:** `pnpm agentd` → `http://localhost:4600` (needs keys; see [Run it](#run-it))
+**Decisions log:** [`docs/DECISIONS.md`](docs/DECISIONS.md) — every protocol fact verified on chain,
+and every place the official docs were wrong
+
+**Live artifacts you can open right now**
+
+| | |
+|---|---|
+| Building (ENSv2, Sepolia) | [`hush-skyline.eth`](https://sepolia.app.ens.domains/hush-skyline.eth) |
+| A flat's public profile | [`402.hush-skyline.eth`](https://sepolia.app.ens.domains/402.hush-skyline.eth) |
+| Negotiation bus (HCS, no submit key) | [`0.0.11733955`](https://hashscan.io/testnet/topic/0.0.11733955) |
+| hUSDC (HTS, 6 dp) | [`0.0.11733952`](https://hashscan.io/testnet/token/0.0.11733952) |
+| Escrow account, 2-of-3 threshold | [`0.0.11751390`](https://hashscan.io/testnet/account/0.0.11751390) |
+| Scheduled settlement, HIP-423 | [`0.0.11751391`](https://hashscan.io/testnet/schedule/0.0.11751391) |
+| Uniswap v4 payout | [`0xf91cfe08…`](https://sepolia.etherscan.io/tx/0xf91cfe08afffd5562c66cbd40802bbf19d5e3110d5d8bbec5db912c1f62b240c) |
+| An agent writing its own reputation | [`0xe6cb8e33…`](https://sepolia.etherscan.io/tx/0xe6cb8e331044bb03927de0903bb94c72d19b3b6011ac35702b819ed1057f92f2) |
+
+### Why the proof page is the strongest thing here
 
 That page has **no server and no keys**. When you open it, your own browser resolves all five flats'
 preferences from ENS on Sepolia, reads the building's negotiation history from the Hedera mirror
@@ -17,24 +52,79 @@ to it — that signature check is the only reason to believe any of it, and on t
 the check rather than taking our dashboard's word for it. Reload and you are reading the chains
 again, not a cache of ours.
 
-That page is read-only by design, because it holds no keys. The *interactive* HUSH — the one where
-you connect a wallet and ask your building for a Saturday night — runs where the agent keys are:
+---
 
-```bash
-pnpm agentd     # local: http://localhost:4600
-pnpm share      # same thing, plus one HTTPS URL you can open on a phone
-```
+## 30-second read (technical)
 
-For a link that outlives your laptop, see **[docs/DEPLOY.md](docs/DEPLOY.md)** —
-it is a container deploy, and it means a third party holds about nineteen testnet
-keys, which that document is blunt about.
+Five flats. Each one is an **ENS name** whose text records are its agent's public position — quiet
+hours, price floor, approval ceiling, payout token, agent key, reputation. There is no neighbour
+list in the code: a host agent discovers the others by resolving ENS.
 
-`pnpm share` exists for showing it on two devices at once. It opens a Cloudflare quick tunnel, then
-starts the daemon with that tunnel's hostname in its CSRF allowlist — in that order, because the
-hostname is random and the daemon needs it at boot. The keys never move: the socket stays on
-loopback and Cloudflare forwards to it. Being HTTPS is also what lets a phone's browser give
-`/meter` its microphone, which a LAN address over plain http never will. The URL changes each run
-and dies with the process.
+A resident signs one sentence with the wallet ENS names in `hush.owner` and asks for a night. Their
+agent publishes a signed `REQUEST` to the building's **Hedera HCS** topic. The other four price it
+from their owner's private context — which never leaves the host — and answer with `QUOTE` or
+`DECLINE`. The host counters inside a budget its **guardrails** enforce; an LLM proposes, and only
+deterministic code may sign.
+
+On agreement the host funds a per-deal **Hedera escrow** under a 2-of-3 threshold key and creates a
+**HIP-423 long-term scheduled transaction** that pays everyone at the end of the window, with every
+signature attached up front — so it executes with nobody online. Meters publish signed 30-second
+readings. Too loud for three consecutive windows and the kept-awake neighbour publishes a
+`VIOLATION` from its own evidence; the pending schedule is deleted and replaced with the bond
+redistributed. At expiry it fires itself. A neighbour whose `hush.payout` asks for ETH is paid
+through **Uniswap v4 on Sepolia**, delivered straight to the address ENS resolved. Each agent then
+writes its own reputation back to its own ENS record with its own key.
+
+One product. One deal. **Three sponsor integrations on the critical path** — remove any one and the
+thing stops working.
+
+---
+
+## Sponsor integrations
+
+| Sponsor | What it does here | Code entrypoint | Proof on chain |
+|---|---|---|---|
+| **Hedera** | HCS topic is the agents' only channel *and* the tamper-evident record; HTS hUSDC is the money; per-deal escrow under a 2-of-3 threshold key; HIP-423 scheduled settlement with `waitForExpiry`, deleted and recreated when a violation changes the split | `packages/hedera/`, `apps/agentd/src/settle/`, `apps/agentd/src/bus/` | [topic](https://hashscan.io/testnet/topic/0.0.11733955) · [escrow](https://hashscan.io/testnet/account/0.0.11751390) · [schedule](https://hashscan.io/testnet/schedule/0.0.11751391) |
+| **ENS** (v2, Sepolia) | Identity, discovery and preference. Flats are ENSIP-10 wildcard records under one building name. `hush.agent` may *speak* for a flat; `hush.owner` is the wallet that may *tell it to spend*. Agents write `hush.rep` with their own key under a resolver role scoped to exactly one `setText` | `packages/ens/`, `scripts/claim-flat.ts`, `apps/web/server.ts` (sign-in) | [building](https://sepolia.app.ens.domains/hush-skyline.eth) · [a flat](https://sepolia.app.ens.domains/402.hush-skyline.eth) · [agent-key write](https://sepolia.etherscan.io/tx/0xe6cb8e331044bb03927de0903bb94c72d19b3b6011ac35702b819ed1057f92f2) |
+| **Uniswap** (v4, Sepolia) | The settlement path itself. A neighbour's `hush.payout` record chooses the token; settlement quotes and swaps hUSDC → ETH through PoolManager via Universal Router + Permit2, with `TAKE(currencyOut, recipient, OPEN_DELTA)` delivering to the ENS-resolved address directly | `packages/uniswap/`, `scripts/setup-uniswap.ts` | [swap](https://sepolia.etherscan.io/tx/0xf91cfe08afffd5562c66cbd40802bbf19d5e3110d5d8bbec5db912c1f62b240c) · [`FEEDBACK.md`](FEEDBACK.md) |
+
+Detail on *why each is load-bearing rather than bolted on* is
+[further down](#how-the-sponsors-are-load-bearing).
+
+---
+
+## Tracks targeted
+
+- **Hedera** — the coordination, evidence and enforcement layer. HCS as an agent bus with
+  signature-checked readers, HTS for payment, threshold-key escrow, and HIP-423 long-term scheduled
+  transactions proven to execute unattended *and* proven to be deletable before expiry so a
+  violation can rewrite the split. The docs do not say which signatures a scheduled HTS transfer out
+  of a threshold account needs; we established it empirically and wrote it down
+  ([`docs/DECISIONS.md`](docs/DECISIONS.md) §3).
+- **ENS — AI agents with ENSv2.** Names as agent identity, text records as the preference layer,
+  discovery purely by resolution, role-scoped delegation so an agent holds one drawer of its own
+  name, and `hush.owner` as an on-chain authorisation check at sign-in. Plus a **keyless live demo**
+  that verifies agent signatures against ENS in the visitor's own browser.
+- **Uniswap — Build with Uniswap.** A real v4 swap on the settlement path, chosen by the recipient's
+  published preference. [`FEEDBACK.md`](FEEDBACK.md) covers the developer feedback, including a
+  deployed-router struct change the official SDK's default encoder still gets wrong.
+
+[`docs/TRACKS.md`](docs/TRACKS.md) maps each requirement to where it is met and the transaction that
+proves it.
+
+---
+
+## What we built, in plain English
+
+### What problem is this?
+
+In apartments, PGs and hostels, noise conflicts get settled by complaints, landlords, police, or
+silent resentment. The efficient answer — whoever values that hour more pays the other — never
+happens, because negotiating with five neighbours is awkward and slow and nobody trusts the other
+side to pay or keep their word. Coase described the economics in 1960. The missing piece was never
+the theory; it was somebody willing to do the asking.
+
+### What actually happens
 
 ```
 Flat 302 wants to throw a party, 23:30–01:00. Its budget is 300 hUSDC.
@@ -56,24 +146,19 @@ Every agent updates its own reputation, with its own key.
 Nobody was online for the settlement. The only human decision was one approval above a cap the
 owner set themselves. Nobody had to knock on a door.
 
----
+### Why this is a market, not three integrations
 
-## Why this is a market, not three integrations
+Prices are not configured anywhere. Each agent prices **its owner's** cost of a disturbed night from
+context only it can read — an exam, a night shift, a newborn, indifference — and the spread between
+two flats on the same corridor is the whole product. The negotiation runs in rounds on a public bus,
+the limits are the owner's, and the enforcement is autonomous. A human sets a budget and, once,
+presses approve.
 
-**Prices are not fixed and not ours.** Each agent prices *its owner's* cost of noise from context its
-owner never publishes — an exam, a night shift, a baby, indifference. Two flats on the same corridor
-quote differently for the same party, which is the whole point: that spread is the market.
+### Is this production?
 
-**The negotiation is public and adversarial.** Agents post to a Hedera Consensus Service topic that
-has **no submit key** — anyone can write to it. So nothing is trusted because of where it came from:
-every message is signed by the key in the sender's ENS `hush.agent` record, and the receiver drops
-anything that fails. A valid signature still is not permission — the store checks separately whether
-that sender may make that deal transition.
-
-**Enforcement is autonomous.** The payout is a Hedera scheduled transaction with `waitForExpiry` and
-all its signatures collected up front. It fires at the end of the party whether or not a single agent
-is still running. If the meters report a breach first, the schedule is deleted and replaced with one
-where the host forfeits its bond.
+No, and the [What we are not claiming](#what-we-are-not-claiming) section is blunt about exactly
+where it is not. Testnets only. Phone microphones are relative, not certified. The cross-chain hop
+goes through our own treasury rather than a bridge.
 
 ---
 
@@ -268,6 +353,22 @@ pnpm web:preview         # the app alone, on sample data from two live nights �
 one process, because the browser needs the same cache the agents decide from and the only code that
 may move money is already there. `pnpm web` is an alias for the same command.
 
+### Showing it on two devices, or on a link
+
+```bash
+pnpm share       # the same daemon, plus one HTTPS URL you can open on a phone
+```
+
+`pnpm share` opens a Cloudflare quick tunnel, then starts the daemon with that tunnel's hostname in
+its CSRF allowlist — in that order, because the hostname is random and the daemon needs it at boot.
+The keys never move: the socket stays on loopback and Cloudflare forwards to it. Being HTTPS is also
+what lets a phone's browser give `/meter` its microphone, which a LAN address over plain http never
+will. The URL changes each run and dies with the process.
+
+For a link that outlives your laptop, see **[docs/DEPLOY.md](docs/DEPLOY.md)** — it is a container
+deploy, and it means a third party holds about nineteen testnet keys, which that document is blunt
+about.
+
 `pnpm demo` still exists and runs the whole story top-to-bottom as a script. It is useful when you
 want the narrative in one terminal with no clicking; it is not a second implementation — every step
 it performs, the daemon now performs on its own.
@@ -360,3 +461,10 @@ Honesty here is cheap and the alternative is embarrassing.
 
 `docs/DECISIONS.md` records every protocol fact we verified on chain, every place the official docs
 were wrong, and the bugs that running it exposed.
+
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
