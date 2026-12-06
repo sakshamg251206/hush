@@ -845,3 +845,40 @@ model CANCEL — returned a `note`, which is a line in one process's stdout and 
 neighbours that quoted were left waiting for an answer that would never come and the page sat on
 "a deal is happening now" forever. Each now publishes a `DECLINE` to every flat that answered, and
 `DECLINE` joined `ACCEPT`/`COUNTER` in the daemon's one-reply-per-deal claim so it is said once.
+
+### The same shape, twice more, within the hour
+
+Two more came out of watching the fixed code run, and both are the same mistake in a different
+place: **a fact we already hold, used to validate some outputs and not others.**
+
+**The host haggled below numbers that are public.** `hush-1796519378354`, 06:39, host 201 with a
+340 bill against a 300 budget:
+
+```
+201 → COUNTER 302 at  30M   published floor  60M
+201 → COUNTER 402 at 100M   published floor 150M
+201 → COUNTER 502 at 100M   published floor 120M
+302 → DECLINE  "offer 30000000 is below floor 60000000"
+402 → DECLINE  "offer 100000000 is below floor 150000000"
+502 → DECLINE  "offer 100000000 is below floor 120000000"
+```
+
+Every floor is on that flat's own ENS record and is handed to the host's model in `quotes`. The host
+prompt already said *"Countering below a flat's `floor` is wasted: they will refuse."* `planHost`
+checked the counter total against the budget, checked for flats that never quoted, and checked
+CANCEL's arithmetic — and never checked this one. The round was burned and the night collapsed to
+the single flat that had quoted nothing. A counter under a published floor is now rejected, retried
+once, then `fallbackHostPlan` counters *to* the floors, which is what the README always described.
+
+The neighbours' half of that exchange was never broken, and it is the part worth showing: three
+refusals straight from the deterministic guardrail, each quoting the exact numbers.
+
+**The watcher gave up before the schedule it was waiting for.** `watch()` used a hardcoded
+`now + 30 min` while a schedule fires at *window end + grace* — whatever that is. A window 36
+minutes out produced a 48-minute schedule, so `hush-1796516167092` was abandoned eighteen minutes
+early. Hedera executed the payout on time, because that needs nobody; the Uniswap leg, the `SETTLED`
+receipt and every `hush.rep` write simply never happened, with one line in the log and no error.
+The deadline now comes from the schedule's own expiry plus ten minutes. Proven on `hush-1796519567469`,
+a deliberately long window: schedule `0.0.11754498`, `fires in 2982s`.
+
+None of the three was in code written today. All three were found within seconds of a real run.
