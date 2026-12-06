@@ -163,8 +163,18 @@ async function paySepolia(awards: readonly Award[]): Promise<Swap[]> {
  * host's own agent publishes SETTLED because the host is the party that funded
  * it; every agent then writes its own `hush.rep` on seeing it.
  */
-function watch(dealId: string): void {
-  const deadline = Date.now() + 30 * 60_000;
+function watch(dealId: string, expiresInSeconds: number): void {
+  /**
+   * Wait past the schedule's own expiry, not for a fixed half hour.
+   *
+   * This was `now + 30 min`, which is fine only while every demo window starts
+   * within a few minutes. Ask for a night 36 minutes out and the schedule is
+   * set to fire in 48 — so the watcher gave up eighteen minutes before the
+   * thing it was waiting for. Hedera still executed the payout on time; the
+   * Uniswap leg, the SETTLED receipt and every `hush.rep` write simply never
+   * happened, with nothing in the log but one line saying it had stopped.
+   */
+  const deadline = Date.now() + (expiresInSeconds + 10 * 60) * 1000;
   const tick = async (): Promise<void> => {
     const w = watching.get(dealId);
     if (!w) return;
@@ -179,7 +189,9 @@ function watch(dealId: string): void {
     }
     if (!st?.executedTimestamp) {
       if (Date.now() > deadline) {
-        console.log(`   ${dealId}: schedule ${w.scheduleId} has not executed in 30 min — stopping`);
+        console.log(
+          `   ${dealId}: schedule ${w.scheduleId} is ${Math.round((Date.now() - deadline) / 60_000)} min past its expiry and has not executed — stopping`,
+        );
         watching.delete(dealId);
       }
       return;
@@ -307,7 +319,7 @@ const daemon = createDaemon({
     // From here the deal pays itself out. This only waits for it and settles
     // the leg that cannot be scheduled.
     watching.set(dealId, { escrow, agreed: awards, awards, scheduleId: scheduleId.toString(), host });
-    watch(dealId);
+    watch(dealId, expiresIn);
   },
 
   /**
