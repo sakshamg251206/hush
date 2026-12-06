@@ -18,7 +18,7 @@
 > 2. **[One night, start to finish](#one-night-start-to-finish-on-6-dec-2026)** — a real deal with
 >    every transaction linked: two flats pricing the same hour at **510 and 60**, a counter down to
 >    a published floor, escrow, a violation, and an unattended payout.
-> 3. **[The 5-minute demo video](https://github.com/sakshamg251206/hush/blob/master/ETH_demovideo.mp4)**
+> 3. **[The 5-minute demo video](https://drive.google.com/file/d/10BiC-kX2HSQpz-9ug9yP2q7VakW38CmA/view?usp=sharing)**
 >    — the whole night, on camera, nothing sped up.
 > 4. **[The Uniswap v4 leg](https://sepolia.etherscan.io/tx/0xf91cfe08afffd5562c66cbd40802bbf19d5e3110d5d8bbec5db912c1f62b240c)**
 >    — 225 hUSDC became ETH because one neighbour's ENS text record asked for it.
@@ -26,7 +26,8 @@
 **Built for:** [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarkets) — Dec 2026
 · solo build
 **Tracks:** Hedera · ENS · Uniswap · **testnets only, no mainnet keys anywhere**
-**Demo video:** [`ETH_demovideo.mp4`](https://github.com/sakshamg251206/hush/blob/master/ETH_demovideo.mp4) — 5 minutes, nothing sped up
+**Demo video (5 min, nothing sped up):** https://drive.google.com/file/d/10BiC-kX2HSQpz-9ug9yP2q7VakW38CmA/view?usp=sharing
+(also in this repo: [`ETH_demovideo.mp4`](ETH_demovideo.mp4))
 **Live, keyless proof page:** **https://sakshamg251206.github.io/hush/**
 **Interactive app:** `pnpm agentd` → `http://localhost:4600` (needs keys; see [Run it](#run-it))
 **Decisions log:** [`docs/DECISIONS.md`](docs/DECISIONS.md) — every protocol fact verified on chain,

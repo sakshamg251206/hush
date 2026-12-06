@@ -11,7 +11,7 @@ deadline even if incomplete, so **file first and edit after**.
 |---|---|
 | Source code | `https://github.com/sakshamg251206/hush` |
 | Live demo | `https://sakshamg251206.github.io/hush/` |
-| Demo video | *(paste yours)* |
+| Demo video | `https://drive.google.com/file/d/10BiC-kX2HSQpz-9ug9yP2q7VakW38CmA/view?usp=sharing` |
 | FEEDBACK.md | `https://github.com/sakshamg251206/hush/blob/master/FEEDBACK.md` |
 
 ---
