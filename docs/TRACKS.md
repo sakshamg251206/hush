@@ -177,7 +177,10 @@ any submission filed before the deadline even if incomplete, so **file early and
 - [x] Repo public (was private; history scanned for secrets first)
 - [x] **Live demo link** — <https://sakshamg251206.github.io/hush/>, mandatory for ENS
 - [x] Default branch `master` carries the work (it was 39 commits behind `agentd`)
-- [ ] README links all resolve from a cold browser
+- [x] README links all resolve from a cold browser — **all 13 HashScan links 404 to `curl`, and so
+      does hashscan.io's own root, because it is a client-side app.** Every entity was checked
+      against the mirror node (all 200) and three were loaded in a real browser: the topic, the
+      token, and schedule `0.0.11752714`, which renders **EXECUTED**. Do not "fix" these links.
 - [ ] Video **2–4 min, not sped up** — see `docs/VIDEO.md`
 - [ ] Uniswap Developer Feedback **form** (separate from `FEEDBACK.md`)
 - [ ] Submitted on ETHGlobal, entered for: Hedera *Smartest DeFi Agent*, ENS *both* sub-prizes,
