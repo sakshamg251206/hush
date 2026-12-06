@@ -33,6 +33,24 @@ export const FlatConfig = z
 
 export type FlatConfig = z.infer<typeof FlatConfig>;
 
+/** One config, validated, with `where` only used to say what was wrong. */
+function parseOne(value: unknown, where: string): FlatConfig {
+  const parsed = FlatConfig.safeParse(value);
+  if (!parsed.success)
+    throw new Error(`${where}: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`);
+  return parsed.data;
+}
+
+/** Two flats claiming one label would give that flat two agents on one topic. */
+function noDuplicates(configs: FlatConfig[]): FlatConfig[] {
+  const seen = new Set<string>();
+  for (const c of configs) {
+    if (seen.has(c.flat)) throw new Error(`two configs claim flat ${c.flat}`);
+    seen.add(c.flat);
+  }
+  return configs;
+}
+
 /**
  * Read every flat this host runs an agent for. One file per flat, so adding a
  * neighbour is dropping in a file rather than editing a list someone else owns.
@@ -45,15 +63,44 @@ export function loadFlatConfigs(dir: string): FlatConfig[] {
     throw new Error(`no agent config directory at ${dir} — copy config/flats/402.example.json to start`);
   }
   if (!names.length) throw new Error(`${dir} holds no flat configs — copy one of the .example.json files`);
-  const configs = names.map((f) => {
-    const parsed = FlatConfig.safeParse(JSON.parse(readFileSync(join(dir, f), "utf8")));
-    if (!parsed.success) throw new Error(`${f}: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`);
-    return parsed.data;
-  });
-  const seen = new Set<string>();
-  for (const c of configs) {
-    if (seen.has(c.flat)) throw new Error(`two configs claim flat ${c.flat}`);
-    seen.add(c.flat);
+  return noDuplicates(names.map((f) => parseOne(JSON.parse(readFileSync(join(dir, f), "utf8")), f)));
+}
+
+/**
+ * The same configs, as one JSON array in an environment variable.
+ *
+ * Needed to deploy. `config/flats/*.json` is gitignored on purpose — §13, owner
+ * context belongs to the person, not the repository — so a host that builds from
+ * the repo has no configs at all and `loadFlatConfigs` correctly refuses to
+ * start. The choice is to commit private context or to pass it the way every
+ * other secret here is passed, and it is the second one.
+ *
+ * It stays as private as the deployment is: it is the owners' own words, so it
+ * belongs in a secret store and not in a build log. Prefer the directory when
+ * both exist, because a developer editing a file locally should not be silently
+ * overridden by something set in their shell.
+ */
+export function flatConfigsFromEnv(raw: string): FlatConfig[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch (e) {
+    throw new Error(`HUSH_FLAT_CONFIGS is not valid JSON: ${(e as Error).message}`);
   }
-  return configs;
+  if (!Array.isArray(value) || !value.length)
+    throw new Error("HUSH_FLAT_CONFIGS must be a non-empty JSON array of flat configs");
+  return noDuplicates(value.map((v, i) => parseOne(v, `HUSH_FLAT_CONFIGS[${i}]`)));
+}
+
+/**
+ * Where the daemon actually gets them: a directory if there is one, otherwise
+ * the environment. Nothing silently falls back to no agents at all.
+ */
+export function flatConfigs(dir: string, raw: string | undefined = process.env["HUSH_FLAT_CONFIGS"]): FlatConfig[] {
+  try {
+    return loadFlatConfigs(dir);
+  } catch (dirErr) {
+    if (raw && raw.trim()) return flatConfigsFromEnv(raw);
+    throw dirErr;
+  }
 }

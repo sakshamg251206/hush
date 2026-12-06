@@ -19,7 +19,7 @@ import { ensClient, listFlats, resolveFlat } from "../packages/ens/src/index.js"
 import { openStore } from "../apps/agentd/src/store/index.js";
 import { liveBus } from "../apps/agentd/src/bus/live.js";
 import { createDaemon, ensDirectory } from "../apps/agentd/src/daemon.js";
-import { loadFlatConfigs } from "../apps/agentd/src/config.js";
+import { flatConfigs } from "../apps/agentd/src/config.js";
 import { pickWorkingLlm } from "../apps/agentd/src/brain/llm.js";
 import type { AgentConfig } from "../apps/agentd/src/agent/index.js";
 import { createSettlement, type Award } from "../apps/agentd/src/settle/index.js";
@@ -33,7 +33,7 @@ import { need, needHexKey } from "./env.js";
 import { startWeb } from "../apps/web/server.js";
 
 const building = need("HUSH_BUILDING_NAME");
-const configs = loadFlatConfigs(new URL("../config/flats", import.meta.url).pathname);
+const configs = flatConfigs(new URL("../config/flats", import.meta.url).pathname);
 const ens = ensClient(need("SEPOLIA_RPC_URL"));
 const directory = ensDirectory(ens, building);
 

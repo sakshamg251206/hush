@@ -1,0 +1,22 @@
+# Never let real secrets or private owner context into an image layer. Both are
+# passed as environment variables at run time instead (HUSH_FLAT_CONFIGS for the
+# configs), so if either appears here it is a mistake, not a convenience.
+.env
+.env.*
+!.env.example
+config/flats/*.json
+!config/flats/*.example.json
+
+node_modules
+**/node_modules
+dist
+**/dist
+*.tsbuildinfo
+*.sqlite
+*.sqlite-journal
+.git
+.github
+.DS_Store
+docs
+*.md
+!README.md
