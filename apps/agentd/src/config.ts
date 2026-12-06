@@ -84,8 +84,11 @@ export function flatConfigsFromEnv(raw: string): FlatConfig[] {
   let value: unknown;
   try {
     value = JSON.parse(raw);
-  } catch (e) {
-    throw new Error(`HUSH_FLAT_CONFIGS is not valid JSON: ${(e as Error).message}`);
+  } catch {
+    // Deliberately not the parser's message: V8 quotes the offending text, and
+    // this variable holds the owners' private context (§13). A length is enough
+    // to tell "unset" from "truncated", which is what actually goes wrong.
+    throw new Error(`HUSH_FLAT_CONFIGS is not valid JSON (${raw.length} characters)`);
   }
   if (!Array.isArray(value) || !value.length)
     throw new Error("HUSH_FLAT_CONFIGS must be a non-empty JSON array of flat configs");

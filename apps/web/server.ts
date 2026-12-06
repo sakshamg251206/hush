@@ -142,15 +142,24 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
    * wallet signature below is for.
    */
   /**
-   * Did this request arrive over the tunnel rather than on loopback? Several
-   * things that are merely *awkward* on a laptop become dangerous the moment the
-   * daemon is reachable from the internet, so they are gated on this rather than
-   * on nothing. It is not authentication — it is "which threat model applies".
+   * Is this daemon reachable by anybody but someone at this keyboard?
+   *
+   * Read off **our own configuration**, never off the request. The first version
+   * of this asked "did this request arrive on a public hostname?" by looking at
+   * `req.headers.host`, which an attacker writes: against a container bound to
+   * 0.0.0.0, `Host: localhost` is in ALLOWED_HOSTS, so it answered "local" and
+   * skipped the gate below. A tunnel happened to be saved by Cloudflare
+   * rejecting a mismatched Host before it reached us; that is Cloudflare's
+   * behaviour, not ours, and a container has nothing equivalent.
+   *
+   * Two independent ways to be exposed, and both are things we set:
+   *   - bound to anything but a loopback address (a container must be, to be
+   *     reachable by its own platform's proxy);
+   *   - a public hostname is configured, i.e. something is forwarding to us
+   *     even though we are still bound to loopback (`pnpm share`).
    */
-  const viaPublicHost = (req: IncomingMessage): boolean => {
-    const host = req.headers.host ?? "";
-    return publicHosts.some((h) => host === h || host === `${h}:${PORT}` || host === `${h}:443`);
-  };
+  const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]", ""]);
+  const exposed = !LOOPBACK.has(HOST) || publicHosts.length > 0;
 
   const sameSite = (req: IncomingMessage): boolean => {
     if (req.headers["content-type"] !== "application/json") return false;
@@ -259,20 +268,28 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
    * sign 120 dB onto the public topic and redirect somebody's money. Network
    * position was the only thing holding that shut, and a tunnel removes it.
    *
-   * So: reached over a public host, this route demands the per-run share token
-   * that `pnpm share` generates and puts in the meter's link. That keeps the
-   * phone meter working without a wallet signature on a small screen, which is
-   * the whole point of sharing it. It is a demo-grade secret, not an identity —
-   * the principled fix is a wallet session per reading, and it is not this.
+   * So: whenever this daemon is reachable beyond loopback at all — see `exposed`
+   * — this route demands the share token that `pnpm share` generates and puts in
+   * the meter's link. Not "whenever the request looks public": that decision was
+   * made from the Host header once and was trivially forgeable.
+   *
+   * It fails closed. Exposed with no token configured means no reading is
+   * accepted from anywhere, including loopback, which is the safe direction: a
+   * meter that stops working is visible, a signing oracle is not.
+   *
+   * A token keeps the phone meter usable without a wallet signature per
+   * 30-second window on a small screen, which is the whole point of sharing it.
+   * It is a demo-grade secret, not an identity — the principled fix is a wallet
+   * session per reading, bound to the flat, and it is not this.
    */
   async function postSamples(req: IncomingMessage, bodyText: string): Promise<unknown> {
-    if (viaPublicHost(req)) {
+    if (exposed) {
       const expected = process.env["HUSH_SHARE_TOKEN"] ?? "";
       const given = String(req.headers["x-hush-share"] ?? "");
       if (!expected)
         throw new HttpError(
           403,
-          "meter readings are not accepted over a public host without a share token — start this with `pnpm share`",
+          "this HUSH is reachable from outside, so it accepts no meter reading without HUSH_SHARE_TOKEN set — start it with `pnpm share`",
         );
       // Same length every time and compared in full: this is a secret.
       if (given.length !== expected.length || !timingSafeEqual(Buffer.from(given), Buffer.from(expected)))

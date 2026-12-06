@@ -199,7 +199,11 @@ describe("meter readings over a public host", () => {
     },
   } as unknown as Bus;
 
-  const serveMeter = (publicHost?: string, token?: string): { port: number } => {
+  const serveMeter = (
+    publicHost?: string,
+    token?: string,
+    bind?: string,
+  ): { port: number } => {
     if (publicHost === undefined) delete process.env["HUSH_PUBLIC_HOST"];
     else process.env["HUSH_PUBLIC_HOST"] = publicHost;
     if (token === undefined) delete process.env["HUSH_SHARE_TOKEN"];
@@ -207,6 +211,9 @@ describe("meter readings over a public host", () => {
     const port = nextPort++;
     const w = startWeb({
       store: storeStub, bus: busStub, control, port,
+      // A container must bind a non-loopback address to be reachable at all;
+      // that, not the request, is what makes this daemon "exposed".
+      ...(bind === undefined ? {} : { host: bind }),
       building: "hush-skyline.eth", topicId: "0.0.1", log: () => {},
     });
     close = w.close;
@@ -229,7 +236,7 @@ describe("meter readings over a public host", () => {
     const { port } = serveMeter(TUNNEL);
     const r = await send(port, { path: "/api/samples", headers: { host: TUNNEL }, body: sample() });
     expect(r.status).toBe(403);
-    expect(r.body).toContain("share token");
+    expect(r.body).toContain("HUSH_SHARE_TOKEN");
     expect(published).toHaveLength(0);
   });
 
@@ -262,11 +269,58 @@ describe("meter readings over a public host", () => {
     expect(published).toHaveLength(1);
   });
 
-  it("still accepts a reading on loopback with no token, as it always has", async () => {
-    const { port } = serveMeter(TUNNEL, "s3cret-token-value");
+  it("accepts a reading on a purely local run, with no token, as it always has", async () => {
+    const { port } = serveMeter(undefined, undefined);
     const r = await send(port, { path: "/api/samples", headers: { host: `localhost:${port}` }, body: sample() });
     expect(r.status).toBe(200);
     expect(published).toHaveLength(1);
+  });
+
+  /**
+   * The bypass this gate was rewritten for. The first version asked whether the
+   * request *looked* public, by reading `Host` — which the sender writes. So
+   * `Host: localhost` against an exposed daemon answered "local", skipped the
+   * token, and signed whatever it was given. One of these would have passed
+   * before and does not now.
+   */
+  it("refuses a forged `Host: localhost` once a public host is configured", async () => {
+    const { port } = serveMeter(TUNNEL, "s3cret-token-value");
+    const r = await send(port, { path: "/api/samples", headers: { host: `localhost:${port}` }, body: sample() });
+    expect(r.status).toBe(403);
+    expect(published).toHaveLength(0);
+  });
+
+  it("refuses a forged `Host: localhost` against a container bound to 0.0.0.0", async () => {
+    const { port } = serveMeter(undefined, "s3cret-token-value", "0.0.0.0");
+    const r = await send(port, { path: "/api/samples", headers: { host: `localhost:${port}` }, body: sample() });
+    expect(r.status).toBe(403);
+    expect(published).toHaveLength(0);
+  });
+
+  it("a container with the token still accepts a proper reading", async () => {
+    const { port } = serveMeter(undefined, "s3cret-token-value", "0.0.0.0");
+    const r = await send(port, {
+      path: "/api/samples",
+      headers: { host: `localhost:${port}`, "x-hush-share": "s3cret-token-value" },
+      body: sample(),
+    });
+    expect(r.status).toBe(200);
+    expect(published).toHaveLength(1);
+  });
+
+  it("fails closed: exposed with no token configured signs nothing, from anywhere", async () => {
+    const { port } = serveMeter(undefined, undefined, "0.0.0.0");
+    // These two are on the allowlist, so they reach the gate and the gate stops
+    // them — which is the behaviour being pinned.
+    for (const host of [`localhost:${port}`, "127.0.0.1"]) {
+      const r = await send(port, { path: "/api/samples", headers: { host }, body: sample() });
+      expect(r.status).toBe(403);
+      expect(r.body).toContain("HUSH_SHARE_TOKEN");
+    }
+    // A hostname nobody allowed never gets that far; refused is refused.
+    const far = await send(port, { path: "/api/samples", headers: { host: TUNNEL }, body: sample() });
+    expect(far.status).toBe(403);
+    expect(published).toHaveLength(0);
   });
 });
 

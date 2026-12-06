@@ -21,6 +21,7 @@
     "web": "tsx scripts/agentd.ts",
     "agentd": "tsx scripts/agentd.ts",
     "share": "tsx scripts/share.ts",
+    "deploy-env": "tsx scripts/deploy-env.ts",
     "ask": "tsx scripts/ask.ts",
     "balances": "tsx scripts/balances.ts"
   },
