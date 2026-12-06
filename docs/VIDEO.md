@@ -1,6 +1,15 @@
 # The video — shot list
 
-**Hard limit 5:00. Target 4:00.** CLAUDE.md §12 is the story; this is how to actually record it.
+**Hard limit 4:00. Target 3:45. Do not speed any of it up.**
+
+> **This changed on 6 Dec.** The submission rule is a **2–4 minute** video and ETHGlobal's rules say
+> it must not be sped up. The old plan here was 5:00 with a 4:00 target and the beats below ran to
+> 4:15 — that is over, and "we'll trim at the end" does not work on a narrated single take. The
+> timings below are recut to land at **3:50** with ten seconds of slack. If you are at 2:10 when the
+> escrow funds, you are on time; if you are at 2:40, drop the real-microphone shot (it is marked
+> optional) and go straight to the violation.
+
+CLAUDE.md §12 is the story; this is how to actually record it.
 
 Judges watch dozens of these. The two things that win the minute are: *the agents disagree about
 money and settle it themselves*, and *nobody was online when the money moved*. Everything else is
@@ -54,7 +63,10 @@ Open these tabs in this order so you never type a URL on camera:
 4. `localhost:4600/meter`
 5. the schedule page — paste the id the daemon prints
 6. the Etherscan tx — paste the swap hash the daemon prints
-7. the terminal running `pnpm agentd`
+7. **`https://sakshamg251206.github.io/hush/`** — the public page, for the 3:25 beat. Open it fresh
+   on camera if you can: the point is that it loads with nothing of yours behind it. Hard-reload it
+   before recording so no cached copy is showing.
+8. the terminal running `pnpm agentd`
 
 The page is the building seen from the street at 1am: windows light up as agents answer, speech
 bubbles carry their prices, coins fly into the escrow vault at the base, a thermometer runs up the
@@ -77,7 +89,7 @@ project's central claim and worth having on screen.
 
 ---
 
-## 0:00–0:20 · The hook
+## 0:00–0:18 · The hook
 
 Face or terminal, no slides.
 
@@ -88,7 +100,7 @@ Face or terminal, no slides.
 
 Do not explain the architecture yet.
 
-## 0:20–0:50 · The building is on ENS, and it knows who you are
+## 0:18–0:45 · The building is on ENS, and it knows who you are
 
 Tab 2. `402.hush-skyline.eth` — read three records aloud and no more: `hush.quiet`, `hush.floor`,
 `hush.payout`. Say: *"these are not settings in my app, they are this flat's own public terms, and
@@ -107,7 +119,7 @@ refuses."*
 
 ---
 
-## 0:50–2:10 · The negotiation
+## 0:45–1:50 · The negotiation
 
 Fill the form on camera — date, 23:40 until 23:44, "a real party", budget 400 — and press **Ask the
 building**. Then stop talking for a few seconds and let the windows light up.
@@ -131,7 +143,7 @@ human decision in the whole system, and it is a limit I set myself."* Then Appro
 
 ---
 
-## 2:10–2:35 · Escrow and the schedule
+## 1:50–2:10 · Escrow and the schedule
 
 Tab 3 for the topic, tab 5 for the schedule the daemon just printed.
 
@@ -139,7 +151,7 @@ Tab 3 for the topic, tab 5 for the schedule the daemon just printed.
 > at the end of the party. It is signed now and it executes later. From this moment the deal needs
 > nobody — not me, not a server, not a cron job."
 
-## 2:35–3:20 · The party, and the violation
+## 2:10–2:50 · The party, and the violation
 
 Tab 4 — the meter, on your phone if you can. Then the terminal, then back to tab 5 **after** the
 recompute.
@@ -148,11 +160,13 @@ recompute.
 > the same pipeline. Agreed end was 1am… and it's still loud. Three consecutive windows over the
 > line, and it takes two affected flats agreeing before any one of them counts."
 
-Pick the flat, pick the night, press start, stay quiet for the ten-second calibration, then clap.
-The window it posts is signed by that flat's agent and lands on the same topic the simulated ones do
-— that is the whole difference between "we simulated it" and "we simulated it because a party is
-loud, not because the path is missing". The browser never holds a key: it posts loudness numbers,
-and the agent signs them.
+**Optional, and the first thing to cut if you are behind:** pick the flat, press start, stay quiet
+for the ten-second calibration, then clap. The window it posts is signed by that flat's agent and
+lands on the same topic the simulated ones do — the difference between "we simulated it" and "we
+simulated it because a party is loud, not because the path is missing". The browser never holds a
+key: it posts loudness numbers and the agent signs them. **If you cut this, say one sentence
+instead:** *"the microphone path is real and runs through the same code — there is a clip of it in
+the README."* Eight seconds, same credit, no risk of a dead mic on camera.
 
 If the live meter is being awkward on camera, `pnpm demo` drives the same `windows()` and
 `readingMessage()` with synthetic levels. Say which one you are showing.
@@ -168,7 +182,7 @@ Point at the "reported by" line:
 > neighbours who were actually disturbed, pro rata. The penalty is not a threat in a terms of
 > service. It's already signed."
 
-## 3:20–4:00 · It settles with nobody watching
+## 2:50–3:25 · It settles with nobody watching
 
 The terminal, then tabs 5 and 6.
 
@@ -182,11 +196,31 @@ Step 10:
 > broke a deal. That is not a star rating — it's a text record on a name, and the next negotiation
 > reads it."
 
-## 4:00–4:15 · Close
+## 3:25–3:50 · Don't take my word for any of it
+
+A new tab: **`sakshamg251206.github.io/hush`**. This is the beat that answers the question a judge is
+already asking — *how much of this is just your dashboard telling me what you want me to see?*
+
+> "Everything you just watched came off my machine. So here is the same building with my machine
+> taken out of it. This page is static — no server, no backend, no keys. Your browser resolved those
+> five flats' prices from ENS on Sepolia just now. It pulled that negotiation out of the Hedera
+> mirror node. And then it took the four hundred most recent messages, recovered who signed each one,
+> and checked it against the `hush.agent` record ENS publishes for the flat that claims to have sent
+> it. Four hundred out of four hundred. That topic has no submit key — anyone can post to it — so
+> that check is the only reason to believe a word of this, and on this page *you* are the one running
+> it."
+
+Scroll to the payouts table and point at the Uniswap row, then say the honest part without being
+asked:
+
+> "And it only counts a message it managed to verify. I fed it forged settlements to make sure — they
+> show up struck through as rejected and the money table ignores them."
+
+## 3:50–4:00 · Close
 
 > "Five agents, five different prices for the same hour of silence, a public log of how they argued,
-> and a settlement no human attended. Everything you just watched is on Hedera testnet and Sepolia,
-> and every transaction ID is in the README."
+> and a settlement no human attended. It's all on Hedera testnet and Sepolia — the page verifies it
+> without me."
 
 ---
 
@@ -197,11 +231,16 @@ Step 10:
 - If something fails on camera, say what failed and keep going. A judge who sees a real failure
   handled honestly trusts the rest. Re-recording a failure out is how entries get disqualified.
 - Never say "fully autonomous", "trustless" or "production ready". Say what it does.
-- No background music. No logo intro. You have 240 seconds; spend them all on the product.
+- No background music. No logo intro. You have 240 seconds and not one more.
+- **Do not speed anything up**, not even a slow page load — the rules forbid it and judges spot it.
+  If a wait is long, talk over it; a scheduled transaction you have to wait for *is* the feature.
+- Watch the finished file with a stopwatch before uploading. Over 4:00 is a rules problem, not a
+  taste problem.
 
 ## Upload
 
-- Unlisted YouTube is safest; make sure it is not still processing at 10:00.
+- Unlisted YouTube is safest; make sure it is not still processing at **22:30 IST**, which is the
+  real deadline (7 Dec 00:00 ICT).
 - Title: `HUSH — neighbours' agents negotiate noise (ETHGlobal Agentic Markets)`
 - Put the repo link and the three explorer links in the description, so a judge can verify without
   rewatching.

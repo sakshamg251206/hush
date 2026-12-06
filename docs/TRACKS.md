@@ -1,33 +1,69 @@
 # Tracks — what each sponsor asks for, and where HUSH meets it
 
-> **Re-checked 2026-12-05, 18:45 IST.** <https://ethglobal.com/events/agenticmarkets/prizes>
-> still returns **403 to every non-browser client**, and so does the event page. Hedera's own
-> events listing confirms only this much: *"ETHGlobal Agentic Markets — Hedera is sponsoring
-> and participating with a bounty. December 3, 2026 – December 10, 2026 | Virtual."* No track
-> titles, no amounts, no judging criteria from any official source. **Every track title and
-> figure in this file is therefore unverified** and must not be quoted in the submission until
-> somebody reads the prize page in a signed-in browser. The eligibility matrix at the bottom is
-> written against requirements we have *inferred*, and says so.
+> **Re-checked 2026-12-06, 12:40 IST.** The prizes page still **403s every non-browser client**, so
+> none of the text below is quoted verbatim from ETHGlobal. What changed today is that the *sponsor
+> pool totals* are now confirmed from the indexed prizes page, and the per-track splits are
+> corroborated by three independent participant repos that agree with each other and sum exactly to
+> the confirmed pools. Marked accordingly: **confirmed**, **corroborated** or **unverified**.
 >
-> **Status.** The requirement columns below are written from HUSH's side: for each sponsor,
-> what the project actually does and the on-chain artefact that proves it. The **verbatim
-> prize text is still missing** — <https://ethglobal.com/events/agenticmarkets/prizes>
-> returns **403** to any non-browser client, so it needs a logged-in browser to read.
-> Paste the page text in and the `TODO(prize text)` blocks get filled; nothing else here
-> depends on it.
+> **Confirmed** (indexed ETHGlobal prizes page, plus the ENS DAO newsletter #125 of 1 Dec 2026):
+> total prize pool **$50,000**; **Hedera $15,000**; **Uniswap Foundation $5,000**; **ENS $5,000**;
+> a finalist track for the top 10 teams, solo hackers receiving **250 USDC**. Tachi is also listed as
+> a backer.
 >
-> Amounts repeated below are **unverified**, carried over from CLAUDE.md §2 where they were
-> noted as coming from another team's README. Do not quote them in the submission until the
-> prize page confirms them.
+> **Corroborated** (three participant repos, mutually consistent, exact sum to pool):
+> Hedera splits into **Smartest DeFi Agent $7,000** (1st $4,000 / 2nd $2,000 / 3rd $1,000),
+> **Most Profitable Agent $7,000**, and **Built on Hedera / Continuity $1,000** — $15,000 exactly.
+> ENS splits into **two sub-prizes of $2,500**: *Best ENS Integration for AI Agents* and
+> *Most Creative Use of ENS*. A Tachi track of **$1,750** on Bitcoin Signet (out of scope for HUSH).
+>
+> **Corrected from CLAUDE.md §2:** Uniswap is **$5,000**, not $3,000. ENS $5,000 is **two prizes**,
+> not one, so HUSH should be argued for both.
+>
+> ### Requirements that changed what we built
+>
+> 1. **ENS makes a working live demo link mandatory**, not optional — a video alone is enough for the
+>    other tracks but not this one, and the demo must not hard-code values. `localhost:4601` is not a
+>    link a judge can click. **Met 6 Dec:** <https://sakshamg251206.github.io/hush/> — a static page
+>    with no server and no keys that resolves all five flats' ENS records live through the ENSv2
+>    UniversalResolver and verifies all 400 most recent HCS messages against the `hush.agent` records
+>    it just resolved, in the judge's own browser.
+> 2. **All three tracks require a public repo.** The repo was **private** until 6 Dec; it is public now.
+>    Git history was scanned first — `.env` was never committed and every 64-hex string in the docs is
+>    a public transaction hash.
+> 3. **Smartest DeFi Agent is judged on "intelligence and usefulness, not profit"**, and asks for a
+>    decision plus *a real DeFi action on Hedera testnet* — not specifically a DEX trade. That is a
+>    materially softer bar than the §"Hedera" section below feared, and it means the missing
+>    SaucerSwap leg is a lost bonus rather than a disqualification. Judges' stated bonus points:
+>    **live data · guardrails · HCS audit trail · multi-agent coordination · x402 · ERC-8004/HCS-14
+>    identity.** HUSH has the first four outright, and multi-agent coordination is its rarest card.
+>    It has neither x402 nor ERC-8004/HCS-14 — not attempted, and not claimed.
+> 4. **The video must be 2–4 minutes and must not be sped up.** CLAUDE.md §12's shot list runs to
+>    about 4:20, so it needed recutting rather than trimming at the end. See `docs/VIDEO.md`.
+> 5. **Submission deadline is 7 Dec 00:00 ICT = 6 Dec 22:30 IST**, per two participant repos, not the
+>    10:00 IST in CLAUDE.md §10. Treat the earlier figure as the safe one and this as the real one.
+>    ETHGlobal returns the 0.0025 ETH deposit for *any* submission before the deadline, complete or not
+>    — so submit early and update, rather than polishing up to the wire.
 
 ---
 
 ## Hedera
 
-**TODO(prize text):** exact track title, amount, split, qualification requirements.
-CLAUDE.md §2 notes a $15,000 Hedera pool with a "Smartest DeFi Agent" track at $7,000 —
-**unverified**, and quite possibly not the best-fitting Hedera track for HUSH. Check the pool
-for an agents/coordination track before choosing.
+**Pool $15,000 confirmed.** Corroborated split: **Smartest DeFi Agent $7,000**
+(1st $4,000 / 2nd $2,000 / 3rd $1,000) · **Most Profitable Agent $7,000** · **Built on Hedera /
+Continuity $1,000**. There is **no agents/coordination track** in the pool, so the earlier note to
+go looking for one is closed: *Smartest DeFi Agent* is the one to enter, and the Most Profitable
+section below explains why we are not entering the other.
+
+**What it asks for:** the agent must **decide and then execute a real DeFi action on Hedera**
+(testnet fine) at least once, and it is judged on **intelligence and usefulness, explicitly not
+profit**. A mock does not qualify; a verifiable receipt does. Public repo, README, and a demo video
+of **2–4 minutes, not sped up**, showing the agent deciding and then acting.
+
+**Stated bonus points:** live data · guardrails · HCS audit trail · multi-agent coordination ·
+x402 · identity (ERC-8004 / HCS-14). HUSH has **four of the six**, and multi-agent coordination —
+five agents negotiating with each other over a public bus — is the rarest of them in this field.
+It has **no x402 and no ERC-8004/HCS-14**; neither was attempted and neither is claimed.
 
 | What the sponsor would want to see | What HUSH does | Evidence |
 |---|---|---|
@@ -46,10 +82,38 @@ answer each other; remove scheduled transactions and settlement needs somebody a
 
 ## ENS
 
-**TODO(prize text):** exact track title, amount, split, qualification requirements.
-CLAUDE.md §2 notes "Best Integration of AI Agents with ENSv2" at $5,000 — **unverified**.
-Check specifically whether the track *requires* ENSv2 (we are on v2) and whether it names
-particular contracts.
+**$5,000, as two $2,500 sub-prizes** (corroborated): *Best ENS Integration for AI Agents* and
+*Most Creative Use of ENS*. HUSH should be argued for **both** — they reward different things and
+HUSH has a distinct claim on each.
+
+**Hard requirements, both sub-prizes:** deep **ENSv2** (not v1 name resolution), ENS must visibly
+improve the product rather than decorate it, **nothing hard-coded**, and a **working live demo link
+is mandatory** — unlike the other tracks, a video alone does not satisfy this one.
+
+**Live demo:** <https://sakshamg251206.github.io/hush/> — static, no server, no keys. It resolves
+`hush.flats` off the building name and then 10 text records for each of the 5 flats through the
+ENSv2 UniversalResolver, in the judge's browser, and prints the resolver address and RPC it used so
+the judge can repeat it against their own node. The one thing it hard-codes is the building name.
+
+### Which sub-prize gets which argument
+
+**Best ENS Integration for AI Agents** — ENS is the *authorisation* layer, not a label. Two
+different permissions are two different published records, and both are checked before anything
+happens: `hush.owner` is the wallet that may **instruct** a flat (sign in, ask for a night, approve
+a held deal), and `hush.agent` is the key that may **speak** for it (every message on the Hedera
+topic is verified against it). Discovery is ENS too — an agent has no neighbour list anywhere in the
+code; it reads `hush.flats` and resolves each flat, so deleting one record takes a flat off the
+market. And the agents **write back**: each one updates its own `hush.rep` with its own key after a
+settlement, under a role grant narrowed to `setText(…, "hush.rep")`.
+
+**Most Creative Use of ENS** — the track explicitly invites *subnames as access tokens* and
+*records as credentials*. HUSH's flats are not a directory, they are a **price list that agents
+negotiate against**: `hush.floor` and `hush.ceiling` bound what an agent may accept, `hush.dnd` is
+dates the owner will not sell at all, `hush.quiet` defines when noise even has a price, and
+`hush.payout` decides **which chain and token** a neighbour is paid in — so an ENS text record
+written by a resident is what triggers a Uniswap v4 swap on a different chain at settlement time.
+An ENS record moves money, in a specific token, on a chain of the record-holder's choosing. That is
+the creative claim, and it is on the live settlement path rather than in a slide.
 
 | What the sponsor would want to see | What HUSH does | Evidence |
 |---|---|---|
@@ -69,10 +133,10 @@ another is real, what it wants, and how to pay it.
 
 ## Uniswap
 
-**TODO(prize text):** exact track title, amount, split, qualification requirements.
-CLAUDE.md §2 notes "Build with Uniswap" at $3,000 and that it **may require a `FEEDBACK.md`** —
-`FEEDBACK.md` is written and in the repo either way. Confirm whether the track requires v4
-specifically, and whether feedback must be submitted through a form rather than a file.
+**$5,000** (confirmed as the Uniswap Foundation pool — **not $3,000**, which CLAUDE.md §2 carried
+over from another team's README). Testnet is explicitly fine. A developer feedback submission is
+expected; `FEEDBACK.md` is in the repo, and the **form is still owed by a human** — see the bottom
+of this file.
 
 | What the sponsor would want to see | What HUSH does | Evidence |
 |---|---|---|
@@ -105,12 +169,19 @@ the recipient wrote into ENS — not a button on a page.
 
 ## Submission checklist
 
-- [ ] Fill the three `TODO(prize text)` blocks from the prize page (needs a browser login)
-- [ ] Confirm which Hedera track in the pool actually fits best
-- [ ] Confirm whether Uniswap wants `FEEDBACK.md` in-repo or through a form
+**Deadline: 7 Dec 00:00 ICT = Sat 6 Dec 22:30 IST.** ETHGlobal refunds the 0.0025 ETH deposit for
+any submission filed before the deadline even if incomplete, so **file early and edit**.
+
+- [x] Sponsor pool totals confirmed; per-track splits corroborated and sums checked
+- [x] Hedera track chosen — *Smartest DeFi Agent*; *Most Profitable Agent* deliberately not entered
+- [x] Repo public (was private; history scanned for secrets first)
+- [x] **Live demo link** — <https://sakshamg251206.github.io/hush/>, mandatory for ENS
+- [x] Default branch `master` carries the work (it was 39 commits behind `agentd`)
 - [ ] README links all resolve from a cold browser
-- [ ] Video < 5 min, follows CLAUDE.md §12
-- [ ] Submitted on ETHGlobal — **before Sat 6 Dec 10:00 IST**
+- [ ] Video **2–4 min, not sped up** — see `docs/VIDEO.md`
+- [ ] Uniswap Developer Feedback **form** (separate from `FEEDBACK.md`)
+- [ ] Submitted on ETHGlobal, entered for: Hedera *Smartest DeFi Agent*, ENS *both* sub-prizes,
+      Uniswap *Build with Uniswap*
 
 
 ---

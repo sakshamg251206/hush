@@ -7,6 +7,16 @@
 
 ETHGlobal **Agentic Markets** · solo build · **Hedera · ENS · Uniswap** · testnets only.
 
+### ▶ [See it live, with nothing of ours in the way →](https://sakshamg251206.github.io/hush/)
+
+That page has **no server and no keys**. When you open it, your own browser resolves all five flats'
+preferences from ENS on Sepolia, reads the building's negotiation history from the Hedera mirror
+node, and then recovers the signer of every one of the most recent 400 messages and checks it
+against the `hush.agent` record it just resolved. The topic has no submit key, so anybody can post
+to it — that signature check is the only reason to believe any of it, and on that page **you** run
+the check rather than taking our dashboard's word for it. Reload and you are reading the chains
+again, not a cache of ours.
+
 ```
 Flat 302 wants to throw a party, 23:30–01:00. Its budget is 300 hUSDC.
   402's agent  — exam at 9am       → 225 hUSDC, "this runs into my quiet hours"
