@@ -20,6 +20,7 @@
     "smoke:web": "tsx scripts/web-smoke.ts",
     "demo": "tsx scripts/demo-run.ts",
     "web": "tsx scripts/agentd.ts",
+    "web:preview": "tsx scripts/web-preview.ts",
     "agentd": "tsx scripts/agentd.ts",
     "share": "tsx scripts/share.ts",
     "deploy-env": "tsx scripts/deploy-env.ts",

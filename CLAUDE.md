@@ -272,6 +272,12 @@ agents negotiate it, hold the money and schedule the payout. Proven on the live 
       04:34 — deal `hush-1796509657781`, a kept deal: escrow `0.0.11752712`, schedule `0.0.11752714`
       executed unattended, the Uniswap leg fired, and all three party flats wrote their own
       `hush.rep`. Nothing is owed on the deal path now.
+- [x] **UI rebuilt as an app (6 Dec).** Splash → wallet sign-in gate (or guest) → tabbed sections:
+      Overview, Ask for a night, Live night, Flats·ENS, Escrow·Hedera, Payouts·Uniswap, Noise meter,
+      Proof log, Prize tracks. `apps/web/{index.html,app.css,app.js}`, still no build step. Session
+      survives a reload (`/api/me`), `/api/signout` added. `pnpm web:preview` serves it on sample
+      data copied from §9's two live nights, labelled as such on every screen. Driven headless,
+      sign-in included, desktop and phone widths.
 - [ ] **The UI is unverified by a human in a browser.** Driven end to end over the DevTools Protocol
       — sign-in, the form, the meter's microphone path — but nobody has clicked it.
 - [ ] **Record the video and submit.** Still the only unrecoverable item.

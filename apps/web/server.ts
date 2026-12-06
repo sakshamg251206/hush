@@ -70,6 +70,13 @@ export type WebDeps = {
   building: string;
   topicId: string;
   log?: (line: string) => void;
+  /** Set only by `pnpm web:preview`: the page labels everything as sample data. */
+  preview?: boolean;
+};
+
+const STATIC: Record<string, { file: string; type: string }> = {
+  "/app.css": { file: "app.css", type: "text/css; charset=utf-8" },
+  "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
 };
 
 const SESSION_MS = 60 * 60_000;
@@ -388,6 +395,14 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
           res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
           return;
         }
+        // The app's own stylesheet and script. A fixed list, never a path off
+        // the URL, so nothing else in this directory (or above it) is servable.
+        const asset = req.method === "GET" ? STATIC[url.pathname] : undefined;
+        if (asset) {
+          const body = await readFile(join(here, asset.file), "utf8");
+          res.writeHead(200, { "content-type": asset.type, "cache-control": "no-cache" }).end(body);
+          return;
+        }
 
         if (req.method === "POST") {
           if (!sameSite(req)) throw new HttpError(403, "cross-origin");
@@ -397,6 +412,11 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
             "/api/nonce": () => nonce(text),
             "/api/signin": () => signin(text),
             "/api/request": () => postRequest(req, text),
+            "/api/signout": async () => {
+              const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+              if (token) sessions.delete(token);
+              return { ok: true };
+            },
             "/api/approve": () => decide(req, text, "approve"),
             "/api/decline": () => decide(req, text, "decline"),
           };
@@ -416,10 +436,23 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
         if (url.pathname.startsWith("/api/") && !ALLOWED_HOSTS.has(req.headers.host ?? ""))
           throw new HttpError(403, "cross-origin");
 
+        if (url.pathname === "/api/me") {
+          // Lets a reload keep the wallet session the owner already signed for,
+          // instead of asking for a second signature every time the tab refreshes.
+          const s = sessionOf(req);
+          send(res, s ? 200 : 401, s ? { flat: s.flat, address: s.address, expiresIn: SESSION_MS - (Date.now() - s.at) } : { error: "no session" });
+          return;
+        }
         if (url.pathname === "/api/context") {
           send(res, 200, {
             building: deps.building,
             topicId: deps.topicId,
+            // Public identifiers only — the same ones the README and HashScan show.
+            token: process.env["HUSH_HTS_TOKEN_ID"] ?? null,
+            treasury: process.env["HUSH_TREASURY_ID"] ?? null,
+            poolId: process.env["HUSH_V4_POOL_ID"] ?? null,
+            sepoliaToken: process.env["HUSH_SEPOLIA_USDC"] ?? null,
+            preview: deps.preview ?? false,
             // The page hides the organise-a-party panel outright when no agents
             // run here, rather than offering a button that 503s.
             live: !!control,

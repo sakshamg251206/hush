@@ -261,6 +261,7 @@ pnpm setup:ens           # building name, flats, records, agent delegation
 pnpm setup:uniswap       # pool + liquidity, refuses to half-finish
 pnpm claim 302 0xYou     # tell ENS which wallet owns a flat — see below
 pnpm agentd              # the agents, and the app on :4600
+pnpm web:preview         # the app alone, on sample data from two live nights — no keys needed
 ```
 
 `pnpm agentd` is HUSH. It runs the five flats' agents against the live topic *and* serves the page, in

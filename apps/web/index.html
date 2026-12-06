@@ -1,1640 +1,370 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8" />
 <title>HUSH — the building settles its own noise</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%230b0d1a%27/%3E%3Crect x=%277%27 y=%278%27 width=%277%27 height=%277%27 fill=%27%23ffb547%27/%3E%3Crect x=%2718%27 y=%278%27 width=%277%27 height=%277%27 fill=%27%23262b52%27/%3E%3Crect x=%277%27 y=%2718%27 width=%277%27 height=%277%27 fill=%27%23262b52%27/%3E%3Crect x=%2718%27 y=%2718%27 width=%277%27 height=%277%27 fill=%27%237c93ff%27/%3E%3C/svg%3E">
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#07080f" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%2307080f%27/%3E%3Cpath d=%27M7 16h3M22 16h3M12 11v10M20 11v10M16 8v16%27 stroke=%27%23ffb547%27 stroke-width=%272.4%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<style>
-  :root {
-    --night: #0b0d1a;
-    --night-2: #141833;
-    --line: #262b52;
-    /* Dividers may be faint; the edge of something you click may not. --edge
-       clears 3:1 on both surfaces (3.09 on the panels, 3.44 on the page), the
-       ratio WCAG 2.2 asks of a control boundary. --line stays for hairlines. */
-    --edge: #5a649c;
-    --window: #ffb547;
-    --quiet: #7c93ff;
-    --noise: #ff5c7a;
-    --money: #3ddc97;
-    --text: #edefff;
-    --muted: #8b90b8;
-    --serif: "Instrument Serif", ui-serif, Georgia, serif;
-    --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-    --spring: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh;
-    background:
-      radial-gradient(60% 40% at 78% -8%, rgba(124, 147, 255, 0.16) 0%, transparent 70%),
-      var(--night);
-    color: var(--text);
-    font: 15px/1.6 var(--sans);
-    /* Amounts, dB and countdowns change in place during the replay, so every
-       digit keeps the same width and nothing shifts under the eye. */
-    font-variant-numeric: tabular-nums;
-  }
-  body::before {
-    /* a very faint grain, so the flat dark never looks like a dead screen */
-    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: 0.035; z-index: 0;
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence baseFrequency='0.9' numOctaves='3'/></filter><rect width='120' height='120' filter='url(%23n)'/></svg>");
-  }
-  a { color: var(--window); text-underline-offset: 2px; }
-  :focus-visible { outline: 2px solid var(--window); outline-offset: 3px; border-radius: 4px; }
-  button { font: inherit; color: inherit; cursor: pointer; }
-  .mono { font-family: var(--mono); }
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/app.css" />
+</head>
+<body data-phase="splash">
 
-  /* ── top bar ──────────────────────────────────────────── */
-  .bar {
-    position: relative; z-index: 3;
-    display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap;
-    padding: 1rem 1.6rem; border-bottom: 1px solid var(--line);
-  }
-  .wordmark { font: 400 1.9rem/1 var(--serif); letter-spacing: 0.02em; }
-  .addr { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); }
-  .bar .grow { flex: 1; }
-  select {
-    background: var(--night-2); color: var(--text); border: 1px solid var(--edge);
-    border-radius: 10px; padding: 0.4rem 0.6rem; font: inherit; font-size: 0.82rem;
-  }
-  .play {
-    display: inline-flex; align-items: center; gap: 0.5rem;
-    background: var(--window); color: #231603; border: 0; border-radius: 10px;
-    padding: 0.55rem 1.05rem; font-weight: 600;
-    box-shadow: 0 0 24px rgba(255, 181, 71, 0.35);
-    transition: transform 0.15s var(--spring), box-shadow 0.15s var(--spring);
-  }
-  .play:hover { transform: translateY(-1px); box-shadow: 0 0 32px rgba(255, 181, 71, 0.5); }
-  .play:active, .ghost:active, .proof:active, .win:active { transform: scale(0.97); }
-  .proof, .win { transition: transform 0.16s var(--spring), border-color 0.3s var(--spring), color 0.15s; }
-  .ghost {
-    background: transparent; border: 1px solid var(--edge); border-radius: 10px;
-    padding: 0.5rem 0.8rem; color: var(--muted); font-size: 0.85rem;
-    transition: border-color 0.15s, color 0.15s;
-  }
-  .ghost:hover { border-color: var(--quiet); color: var(--text); }
-  .ghost[aria-pressed="true"] { border-color: var(--window); color: var(--window); }
-
-  /* ── hero ─────────────────────────────────────────────
-     The page used to open on the building at 1am, which is beautiful and
-     means nothing to somebody who has never heard of any of this. The modal
-     intro only fires once per browser, so a second visit landed straight in
-     escrow and dB. This band is always here and says, in words a neighbour
-     would use, what the thing is for. */
-  .hero {
-    position: relative; z-index: 1;
-    max-width: 1440px; margin: 0 auto; padding: 2.6rem 1.6rem 0.6rem;
-  }
-  .hero h1 {
-    margin: 0; max-width: 20ch;
-    font: 400 clamp(2.1rem, 5.2vw, 3.6rem)/1.05 var(--serif);
-    letter-spacing: -0.01em;
-  }
-  .hero h1 em { font-style: italic; color: var(--window); }
-  .hero .pitch { margin: 0.9rem 0 0; max-width: 56ch; font-size: 1.02rem; color: var(--text); opacity: 0.86; }
-  .hero .steps {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem;
-    margin: 1.7rem 0 0; padding: 0; list-style: none;
-  }
-  .hero .steps li {
-    border: 1px solid var(--line); border-radius: 14px; background: var(--night-2);
-    padding: 1rem 1.15rem;
-  }
-  .hero .steps b {
-    display: flex; align-items: baseline; gap: 0.5rem;
-    font: 400 1.18rem/1.2 var(--serif); font-weight: 400;
-  }
-  .hero .steps b i {
-    font-style: normal; font-family: var(--mono); font-size: 0.7rem;
-    color: var(--quiet); border: 1px solid var(--edge); border-radius: 999px;
-    padding: 0.05rem 0.45rem; flex: none;
-  }
-  .hero .steps p { margin: 0.45rem 0 0; font-size: 0.88rem; color: var(--muted); }
-  .hero .cta { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-top: 1.5rem; }
-  .hero .cta .play { padding: 0.7rem 1.3rem; font-size: 1rem; }
-  .hero .small { margin: 1.1rem 0 0; font-size: 0.78rem; color: var(--muted); max-width: 70ch; }
-  .hero .small b { color: var(--text); font-weight: 500; }
-
-  /* ── stage ────────────────────────────────────────────── */
-  .stage {
-    position: relative; z-index: 1;
-    display: grid; grid-template-columns: 60fr 40fr; gap: 1.6rem;
-    max-width: 1440px; margin: 0 auto; padding: 1.6rem;
-    align-items: start;
-  }
-
-  .scene {
-    position: relative; border-radius: 14px; overflow: hidden;
-    background: linear-gradient(180deg, #0d1022 0%, #121633 100%);
-    border: 1px solid var(--line);
-    padding: 1.6rem;
-    min-height: 520px;
-    display: flex; flex-direction: column;
-  }
-  .tower { margin: auto 0; width: 100%; display: flex; gap: 1.1rem; justify-content: center; align-items: stretch; }
-  /* Balances the meter's column so the building sits in the middle of the sky
-     and the two bubble gutters are the same width. */
-  .tower::before { content: ""; width: 70px; flex: none; }
-  .block { width: min(100%, 420px); display: flex; flex-direction: column; justify-content: flex-end; }
-  .moon {
-    position: absolute; top: 26px; right: 64px; width: 54px; height: 54px; border-radius: 50%;
-    background: #f3f1ff; opacity: 0.9;
-    box-shadow: 0 0 70px 20px rgba(200, 205, 255, 0.18);
-  }
-  .stars { position: absolute; inset: 0; pointer-events: none; }
-  .star { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff; opacity: 0.5; }
-
-  .facade {
-    position: relative; width: 100%; margin: 0;
-    border-radius: 10px 10px 0 0;
-    background: var(--night-2);
-    border: 1px solid var(--line); border-bottom: 0;
-    padding: 0.9rem 0.9rem 0;
-  }
-  .floor {
-    display: grid; grid-template-columns: 1fr 1.5rem 1fr; gap: 0.6rem;
-    padding: 0.35rem 0; align-items: stretch;
-  }
-  .facade::before {
-    /* the roof line, so it reads as a building and not a list of boxes */
-    content: ""; position: absolute; left: -10px; right: -10px; top: -11px; height: 11px;
-    background: var(--night-2); border: 1px solid var(--line); border-bottom: 0; border-radius: 5px 5px 0 0;
-  }
-  .stair { border-left: 1px dashed #1e2447; }
-  .shaft { background: repeating-linear-gradient(180deg, transparent 0 10px, rgba(124,147,255,0.07) 10px 11px); border-radius: 4px; }
-
-  .win {
-    position: relative; display: block; width: 100%; text-align: left;
-    border: 1px solid var(--edge); border-radius: 8px; background: #10142b;
-    padding: 0.45rem 0.5rem; min-height: 56px;
-    transition: box-shadow 0.3s var(--spring), border-color 0.3s var(--spring), background 0.3s var(--spring), transform 0.3s var(--spring);
-  }
-  .win.empty { opacity: 0.22; pointer-events: none; background: #0c1026; }
-  .win .no { font: 400 1.25rem/1 var(--serif); }
-  .win .ens { display: block; font-family: var(--mono); font-size: 0.56rem; color: var(--muted); margin-top: 0.1rem; }
-  .win .glyph { position: absolute; top: 0.5rem; right: 0.6rem; font-size: 0.95rem; opacity: 0.85; }
-  .paid {
-    position: absolute; z-index: 3; pointer-events: none;
-    font-family: var(--mono); font-size: 0.8rem; color: var(--money);
-    text-shadow: 0 0 12px rgba(61, 220, 151, 0.6);
-  }
-  .win.lit {
-    background: linear-gradient(180deg, rgba(255, 181, 71, 0.22), rgba(255, 181, 71, 0.08));
-    border-color: rgba(255, 181, 71, 0.45);
-    box-shadow: 0 0 24px rgba(255, 181, 71, 0.35);
-  }
-  .win.asleep { border-color: rgba(124, 147, 255, 0.4); box-shadow: 0 0 18px rgba(124, 147, 255, 0.18); }
-  .win.host { border-color: rgba(255, 181, 71, 0.75); }
-  .win.loud { animation: shake 0.4s linear infinite; }
-  .win.hit { box-shadow: 0 0 36px rgba(61, 220, 151, 0.5); border-color: var(--money); }
-  @keyframes shake {
-    0%, 100% { transform: translate(0, 0); }
-    25% { transform: translate(0.6px, -0.4px); }
-    75% { transform: translate(-0.6px, 0.4px); }
-  }
-
-  .ground {
-    position: relative; width: 100%; margin: 0;
-    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-    border: 1px solid var(--line); border-radius: 0 0 12px 12px;
-    background: #0e1126; padding: 0.9rem 1rem 1.1rem;
-  }
-  .sign { font: 400 1.1rem/1 var(--serif); color: var(--muted); }
-  .vault {
-    position: relative; display: flex; align-items: center; gap: 0.6rem;
-    border: 1px solid var(--edge); border-radius: 10px; padding: 0.5rem 0.75rem;
-    background: #0b0e20; transition: border-color 0.4s var(--spring), box-shadow 0.4s var(--spring);
-  }
-  .vault.full { border-color: var(--money); box-shadow: 0 0 26px rgba(61, 220, 151, 0.28); }
-  .vault .label { font-size: 0.72rem; color: var(--muted); }
-  .vault .sum { font-family: var(--mono); font-size: 0.95rem; }
-  .vault.full .sum { color: var(--money); }
-
-  .ripple { position: absolute; border: 1.5px solid var(--window); border-radius: 50%; pointer-events: none; opacity: 0; }
-  .coin {
-    position: absolute; width: 11px; height: 11px; border-radius: 50%;
-    background: var(--money); box-shadow: 0 0 10px rgba(61, 220, 151, 0.7); pointer-events: none;
-  }
-  .coin.penalty { background: var(--noise); box-shadow: 0 0 10px rgba(255, 92, 122, 0.7); }
-
-  .bubble {
-    position: absolute; max-width: 13rem; z-index: 2;
-    background: #1b2047; border: 1px solid var(--line); border-radius: 12px;
-    padding: 0.45rem 0.7rem; font-size: 0.84rem; pointer-events: none;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  }
-  .bubble b { display: block; font-size: 0.66rem; color: var(--muted); font-weight: 500; font-family: var(--mono); }
-  .bubble.ask { border-color: rgba(255, 181, 71, 0.5); }
-  .bubble.deal { border-color: rgba(61, 220, 151, 0.5); }
-  .bubble.no { border-color: rgba(255, 92, 122, 0.5); }
-
-  /* ── thermometer ──────────────────────────────────────── */
-  .meter {
-    width: 70px; flex: none;
-    display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
-    padding-bottom: 1.4rem;
-    opacity: 0; transition: opacity 0.4s var(--spring);
-  }
-  .meter.on { opacity: 1; }
-  .tube {
-    position: relative; flex: 1; width: 12px; border-radius: 999px;
-    background: #10142b; border: 1px solid var(--edge); overflow: hidden;
-  }
-  .mercury {
-    position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
-    background: linear-gradient(180deg, var(--window), var(--quiet));
-    transition: height 0.9s var(--spring), background 0.4s linear;
-  }
-  .mercury.over { background: linear-gradient(180deg, var(--noise), var(--window)); }
-  .limit { position: absolute; left: -5px; right: -5px; border-top: 1.5px dashed var(--noise); }
-  .meter .read { font-family: var(--mono); font-size: 1.15rem; }
-  .meter .cap { font-size: 0.62rem; color: var(--muted); text-align: center; line-height: 1.3; }
-
-  /* ── captions & controls ──────────────────────────────── */
-  .captions {
-    position: relative; z-index: 2;
-    min-height: 3.6rem; margin: 1.4rem auto 0; max-width: 42rem; text-align: center;
-    font: 400 1.45rem/1.3 var(--serif);
-  }
-  .captions span { display: inline-block; }
-  .controls { display: flex; align-items: center; gap: 0.5rem; justify-content: center; padding: 0.4rem 0 1.2rem; flex-wrap: wrap; }
-  .controls .hint { color: var(--muted); font-size: 0.75rem; margin-left: 0.4rem; }
-  .flag {
-    flex: none; z-index: 2;
-    font-family: var(--mono); font-size: 0.68rem; color: var(--muted);
-    border: 1px solid var(--line); border-radius: 999px; padding: 0.25rem 0.6rem;
-    display: flex; align-items: center; gap: 0.4rem;
-  }
-  .flag i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
-  .flag.live i { background: var(--money); }
-  .flag.replay i { background: var(--quiet); }
-
-  /* ── story panel ──────────────────────────────────────── */
-  .story { border: 1px solid var(--line); border-radius: 14px; background: var(--night-2); padding: 1.2rem; }
-  .story h2 { margin: 0 0 0.2rem; font: 400 1.6rem/1.1 var(--serif); }
-  .story .sub { color: var(--muted); font-size: 0.82rem; margin-bottom: 1rem; }
-  .beats { list-style: none; margin: 0; padding: 0; max-height: 30rem; overflow: auto; }
-  .beat { padding: 0.6rem 0; border-top: 1px solid var(--line); opacity: 0.32; transition: opacity 0.4s var(--spring); }
-  .beat:first-child { border-top: 0; }
-  .beat.seen { opacity: 1; }
-  .beat.now { opacity: 1; }
-  .beat.now .said { color: var(--window); }
-  .said { display: flex; gap: 0.5rem; align-items: baseline; }
-  .said .ic { flex: none; width: 1.2rem; text-align: center; }
-  .proof {
-    margin-top: 0.35rem; margin-left: 1.7rem;
-    background: transparent; border: 1px solid var(--edge); border-radius: 999px;
-    padding: 0.1rem 0.55rem; font-family: var(--mono); font-size: 0.64rem; color: var(--muted);
-  }
-  .proof:hover { color: var(--text); border-color: var(--quiet); }
-  .proofbox {
-    margin: 0.4rem 0 0 1.7rem; padding: 0.5rem 0.6rem; border-radius: 10px;
-    background: #0d1024; border: 1px solid var(--line);
-    font-family: var(--mono); font-size: 0.64rem; color: var(--muted);
-    word-break: break-all; white-space: pre-wrap;
-  }
-
-  /* ── receipt ──────────────────────────────────────────── */
-  .sheetwrap { max-width: 1440px; margin: 0 auto; padding: 0 1.6rem 3rem; position: relative; z-index: 1; }
-  .receipt { border: 1px solid var(--line); border-radius: 14px; background: var(--night-2); padding: 1.6rem; }
-  .receipt h2 { margin: 0 0 1.2rem; font: 400 1.9rem/1.1 var(--serif); }
-  .rail { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1.4rem; }
-  .stop {
-    border: 1px solid var(--line); border-radius: 999px; padding: 0.3rem 0.75rem;
-    font-size: 0.76rem; color: var(--muted);
-  }
-  .stop.done { color: var(--text); border-color: var(--quiet); }
-  .stop.bad { color: var(--noise); border-color: rgba(255, 92, 122, 0.5); }
-  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.74rem; padding: 0 0.6rem 0.5rem 0; }
-  td { padding: 0.55rem 0.6rem 0.55rem 0; border-top: 1px solid var(--line); vertical-align: top; }
-  td.num { font-family: var(--mono); }
-  .pill { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 0.1rem 0.5rem; font-size: 0.7rem; color: var(--muted); }
-  .penalty { margin-top: 1.2rem; padding: 0.9rem 1rem; border-radius: 12px; border: 1px solid rgba(255, 92, 122, 0.4); background: rgba(255, 92, 122, 0.07); }
-  .reps { display: flex; gap: 1.2rem; flex-wrap: wrap; margin-top: 1.2rem; font-size: 0.82rem; color: var(--muted); }
-
-  details { margin-top: 1.4rem; border-top: 1px solid var(--line); }
-  summary { padding: 1rem 0; cursor: pointer; font: 400 1.25rem/1 var(--serif); }
-  .log { list-style: none; margin: 0 0 1rem; padding: 0; }
-  .log li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.8rem; padding: 0.45rem 0; border-top: 1px solid #1a1f3f; font-size: 0.84rem; }
-  .log .k { font-family: var(--mono); font-size: 0.66rem; color: var(--muted); }
-  .log .k.QUOTE, .log .k.ACCEPT { color: var(--window); }
-  .log .k.ESCROWED, .log .k.SETTLED { color: var(--money); }
-  .log .k.VIOLATION { color: var(--noise); }
-  .log i { color: var(--muted); font-style: normal; }
-
-  /* ── flat card sheet ──────────────────────────────────── */
-  .scrim { position: fixed; inset: 0; background: rgba(5, 6, 15, 0.6); opacity: 0; pointer-events: none; transition: opacity 0.25s var(--spring); z-index: 8; }
-  .scrim.on { opacity: 1; pointer-events: auto; }
-  .card {
-    position: fixed; top: 0; right: 0; bottom: 0; width: min(26rem, 100%); z-index: 9;
-    background: var(--night-2); border-left: 1px solid var(--line); padding: 1.6rem;
-    transform: translateX(100%); transition: transform 0.3s var(--spring);
-    overflow: auto;
-  }
-  .card.on { transform: none; }
-  .card .id { font: 400 1.8rem/1.1 var(--serif); }
-  .card .ens2 { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); word-break: break-all; }
-  .ring { display: block; margin: 1.2rem auto 0; }
-  .band { height: 8px; border-radius: 999px; background: #10142b; position: relative; margin-top: 0.4rem; }
-  .band i { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, var(--quiet), var(--window)); }
-  .stats { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 1rem; }
-  .close { position: absolute; top: 1rem; right: 1rem; background: none; border: 0; color: var(--muted); font-size: 1.2rem; }
-
-  /* ── approval card ────────────────────────────────────── */
-  .approve {
-    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -46%) scale(0.96); z-index: 10;
-    width: min(28rem, 92vw); background: var(--night-2); border: 1px solid var(--window);
-    border-radius: 14px; padding: 1.4rem; opacity: 0; pointer-events: none;
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
-    transition: opacity 0.25s var(--spring), transform 0.25s var(--spring);
-  }
-  .approve.on { opacity: 1; transform: translate(-50%, -50%) scale(1); pointer-events: auto; }
-  .approve h3 { margin: 0 0 0.5rem; font: 400 1.5rem/1.2 var(--serif); }
-  .approve p { margin: 0 0 1.1rem; color: var(--muted); font-size: 0.88rem; }
-  .approve .row { display: flex; gap: 0.6rem; }
-
-  /* ── explainer ────────────────────────────────────────── */
-  .intro { position: fixed; inset: 0; z-index: 20; background: rgba(6, 8, 18, 0.93); display: grid; place-items: center; padding: 1.5rem; }
-  .intro[hidden] { display: none; }
-  .intro .panes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; max-width: 60rem; }
-  .pane { border: 1px solid var(--line); border-radius: 14px; background: var(--night-2); padding: 1.2rem; }
-  .pane p { margin: 0.9rem 0 0; font: 400 1.25rem/1.3 var(--serif); }
-  .pane .art {
-    height: 92px; border-radius: 10px; background: #10142b; border: 1px solid var(--line);
-    position: relative; overflow: hidden;
-    display: flex; align-items: center; justify-content: center; gap: 8px;
-  }
-  .art .w { width: 34px; height: 44px; border-radius: 5px; border: 1px solid var(--line); background: #0d1126; }
-  .art .w.on { background: linear-gradient(180deg, rgba(255,181,71,.28), rgba(255,181,71,.08)); border-color: rgba(255,181,71,.5); box-shadow: 0 0 18px rgba(255,181,71,.35); }
-  .art .bb { border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-family: var(--mono); font-size: 0.6rem; color: var(--muted); }
-  .art .bb.y { border-color: rgba(255,181,71,.5); color: var(--window); }
-  .art .c { width: 11px; height: 11px; border-radius: 50%; background: var(--money); box-shadow: 0 0 10px rgba(61,220,151,.6); }
-  .art .v { width: 42px; height: 26px; border-radius: 6px; border: 1px solid var(--money); box-shadow: 0 0 16px rgba(61,220,151,.25); }
-  .intro .row { display: flex; gap: 0.7rem; justify-content: center; margin-top: 1.4rem; }
-
-
-  /* ── organisation ─────────────────────────────────────── */
-  .bar .lede {
-    margin: 0; max-width: 34rem; color: var(--muted); font-size: 0.86rem; line-height: 1.45;
-    border-left: 1px solid var(--line); padding-left: 1.2rem;
-  }
-  .head { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
-  .terms {
-    font-family: var(--mono); font-size: 0.68rem; color: var(--muted); line-height: 1.7; padding-left: 0.2rem;
-  }
-  .terms b { color: var(--text); font-weight: 500; }
-  .controls {
-    margin-top: 0.9rem; padding: 0.7rem 0.9rem;
-    border: 1px solid var(--line); border-radius: 12px; background: var(--night-2);
-    justify-content: flex-start;
-  }
-  .controls .group { display: flex; gap: 0.4rem; }
-  .controls .group .ghost { min-width: 2.6rem; text-align: center; }
-  .controls .hint { margin-left: auto; }
-  .part { padding-top: 2.4rem; }
-  .how { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-  .how article { border: 1px solid var(--line); border-radius: 14px; background: var(--night-2); padding: 1.2rem 1.3rem; }
-  .how h3 { margin: 0 0 0.6rem; font: 400 1.25rem/1.2 var(--serif); color: var(--window); }
-  .how p { margin: 0 0 0.7rem; font-size: 0.92rem; color: var(--muted); }
-  .how p:last-child { margin-bottom: 0; }
-  .how b { color: var(--text); font-weight: 500; }
-  .how em { color: var(--text); font-style: italic; }
-  .how .mono { color: var(--text); font-size: 0.85em; }
-  .how .warn { color: var(--noise); font-size: 0.85rem; }
-  .parthead { margin: 0; font: 400 1.5rem/1.1 var(--serif); }
-  .partsub { margin: 0.3rem 0 1rem; color: var(--muted); font-size: 0.85rem; max-width: 70ch; }
-  .part details { margin-top: 0; border-top: 1px solid var(--line); }
-
-  .foot { max-width: 1440px; margin: 0 auto; padding: 0 1.6rem 3rem; color: var(--muted); font-size: 0.8rem; position: relative; z-index: 1; }
-  .foot p { max-width: 72ch; }
-
-  @media (max-width: 1100px) {
-    .stage { grid-template-columns: minmax(0, 1fr); }
-    .meter { right: 0.4rem; }
-  }
-  @media (max-width: 640px) {
-    .bar { padding: 0.8rem 1rem; gap: 0.7rem; }
-    .bar .lede { border-left: 0; padding-left: 0; font-size: 0.82rem; }
-    .controls { flex-wrap: wrap; }
-    .controls .hint { margin-left: 0; width: 100%; }
-    .stage, .sheetwrap, .foot { padding-left: 1rem; padding-right: 1rem; }
-    .scene { padding: 1rem 0.8rem; min-height: 440px; }
-    .tower::before { display: none; }
-    .moon { top: 14px; right: 22px; width: 38px; height: 38px; }
-    .win { min-height: 64px; }
-    .captions { font-size: 1.15rem; }
-    .intro .panes { grid-template-columns: minmax(0, 1fr); }
-    .log li { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
-    .how { grid-template-columns: minmax(0, 1fr); }
-    .hero { padding-top: 1.8rem; }
-    .hero .steps { grid-template-columns: minmax(0, 1fr); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    * { animation: none !important; transition-duration: 0.01ms !important; }
-  }
-  /* ── organise a party ──────────────────────────────────────────────────
-     The one part of this page that is not a window onto the log. Everything
-     else reports; this asks. It is deliberately the first thing under the
-     building, because "I want to have people over on Saturday" is the only
-     sentence a visitor arrives with. */
-  .organise { margin: 1.4rem 0 0; padding: 1.1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(180deg, rgba(20, 24, 51, 0.9), rgba(11, 13, 26, 0.9)); }
-  .organise h3 { margin: 0 0 0.2rem; font: 400 1.25rem/1.15 var(--serif); }
-  .organise .why { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.84rem; max-width: 46ch; }
-  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.7rem; }
-  .fields label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.74rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-  .fields input, .fields select {
-    font: 400 0.95rem/1 var(--sans); color: var(--text); background: #0a0c18;
-    border: 1px solid var(--edge); border-radius: 9px; padding: 0.55rem 0.6rem; min-width: 0;
-  }
-  .fields input:focus-visible, .fields select:focus-visible { outline: 2px solid var(--quiet); outline-offset: 1px; }
-  .organise .go { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-top: 0.95rem; }
-  .organise .said { color: var(--muted); font-size: 0.82rem; margin: 0; }
-  .organise .said.bad { color: var(--noise); }
-  .organise .said.good { color: var(--money); }
-  .organise[data-locked="1"] .fields, .organise[data-locked="1"] .go .play { opacity: 0.4; pointer-events: none; }
-  .organise .locked { display: none; margin: 0 0 0.9rem; font-size: 0.82rem; color: var(--window); }
-  .organise[data-locked="1"] .locked { display: block; }
-  .who { font-family: var(--mono); font-size: 0.78rem; color: var(--money); }
-  /* The held-deal dialog is the same element the replay uses, so a real hold
-     and a narrated one look identical on purpose — it is the same decision. */
-  .approve .real { color: var(--window); font-size: 0.78rem; margin: 0 0 0.3rem; letter-spacing: 0.04em; text-transform: uppercase; }
-  @media (max-width: 560px) { .fields { grid-template-columns: 1fr 1fr; } }
-</style>
-
-<header class="bar">
-  <span class="wordmark">HUSH</span>
-  <p class="lede">Neighbours' agents price a loud night, haggle over it, hold the money and pay out — by themselves.</p>
-  <span class="grow"></span>
-  <span class="addr" id="addr"></span>
-  <label class="addr">night <select id="pick"></select></label>
-  <a class="addr" href="/meter">the meter</a>
-  <span class="who" id="who"></span>
-  <button class="ghost" id="connect" hidden>Connect wallet</button>
-</header>
-
-<section class="hero">
-  <h1>Their party is at 1am. Your exam is at <em>9</em>.</h1>
-  <p class="pitch">
-    Tonight you can complain, call the landlord, or lie there resenting them. HUSH gives every flat
-    a small agent that knows its own owner's week. They agree a price between themselves, hold the
-    money before the music starts, and pay it out when the night ends — and nobody has to knock on
-    a door.
-  </p>
-  <ol class="steps">
-    <li>
-      <b><i>1</i> You ask</b>
-      <p>Pick a night and how loud. Your flat's agent does the asking, so you are never the one
-         who brought it up.</p>
-    </li>
-    <li>
-      <b><i>2</i> They name a price</b>
-      <p>An exam, a night shift, a baby, or no reason to mind at all. Each agent prices its own
-         owner's night. Why they minded stays private — only the price is published.</p>
-    </li>
-    <li>
-      <b><i>3</i> It pays itself</b>
-      <p>The money is set aside before the party starts and sent when it ends. Go late or too
-         loud and it goes to the neighbours you kept awake instead.</p>
-    </li>
-  </ol>
-  <div class="cta">
-    <button class="play" id="herogo">Ask your building</button>
-    <button class="ghost" id="herowatch">Watch a night first</button>
+<!-- ═══════════════════════════ 1 · SPLASH ═══════════════════════════ -->
+<div class="splash" id="splash" aria-hidden="true">
+  <div class="splash-rings">
+    <span></span><span></span><span></span><span></span><span></span>
   </div>
-  <p class="small">
-    <b>This is a demonstration.</b> Five made-up residents, two public test networks, and a token
-    worth nothing. Everything below really happens on them — the names, the haggling, the money and
-    the payout are all real transactions you can open and check.
-  </p>
-</section>
-
-<main class="stage">
-  <section>
-    <div class="scene" id="scene">
-      <div class="head">
-        <div class="flag" id="flag"><i></i><span id="flagtext">waiting</span></div>
-        <div class="terms" id="terms"></div>
-      </div>
-      <div class="moon"></div>
-      <div class="stars" id="stars"></div>
-
-      <div class="tower">
-        <div class="block">
-          <div class="facade" id="facade"></div>
-          <div class="ground">
-            <span class="sign" id="sign">—</span>
-            <div class="vault" id="vault">
-              <span class="label">escrow</span>
-              <span class="sum" id="vaultsum">0</span>
-            </div>
-          </div>
-        </div>
-        <div class="meter" id="meter">
-          <span class="read" id="db">—</span>
-          <div class="tube"><div class="mercury" id="mercury"></div><div class="limit" id="limit"></div></div>
-          <span class="cap">dB at the<br />neighbours' doors</span>
-        </div>
-      </div>
-      <div class="captions" id="caption"></div>
-
-    </div>
-
-    <div class="controls">
-      <button class="play" id="play">▶ Play the night</button>
-      <span class="group">
-        <button class="ghost" id="back" aria-label="previous beat">←</button>
-        <button class="ghost" id="next" aria-label="next beat">→</button>
-        <button class="ghost" id="restart">restart</button>
-        <button class="ghost" id="speed" aria-pressed="false">1×</button>
-      </span>
-      <span class="hint">space pauses, arrows step</span>
-    </div>
-  </section>
-
-  <aside class="story">
-    <!-- Hidden until /api/context says agents actually run in this process: a
-         button that 503s is worse than no button. -->
-    <form class="organise" id="organise" hidden>
-      <h3>Organise a party</h3>
-      <p class="why">Your flat's agent will ask the building, collect their prices, haggle, and hold the money — all before anybody turns the music on.</p>
-      <p class="locked">Connect the wallet that owns your flat to fill this in — it signs a sentence, not a transaction.</p>
-      <div class="fields">
-        <label>Your flat<select id="f-flat"></select></label>
-        <label>Date<input type="date" id="f-date" required></label>
-        <label>From<input type="time" id="f-from" value="22:00" required></label>
-        <label>Until<input type="time" id="f-until" value="01:00" required></label>
-        <label>Loudness<select id="f-db">
-          <option value="65">65 dB · conversation and music</option>
-          <option value="75" selected>75 dB · a real party</option>
-          <option value="85">85 dB · a loud one</option>
-        </select></label>
-        <label>Kind<select id="f-kind">
-          <option value="party">party</option>
-          <option value="music">music</option>
-          <option value="renovation">renovation</option>
-        </select></label>
-        <label>Budget (hUSDC)<input type="number" id="f-budget" min="0" step="1" value="400"></label>
-      </div>
-      <div class="go">
-        <button class="play" id="ask" type="submit">Ask the building</button>
-        <p class="said" id="said">Connect the wallet that owns your flat first.</p>
-      </div>
-    </form>
-    <h2>Tonight</h2>
-    <div class="sub" id="storysub">Every line is a signed message on a public log. Open a proof to see it.</div>
-    <ol class="beats" id="beats"></ol>
-  </aside>
-</main>
-
-<div class="sheetwrap">
-  <section class="part">
-    <h2 class="parthead">How this actually works</h2>
-    <p class="partsub">Five flats in one building, no committee and no landlord. This is the whole mechanism, in the order a neighbour meets it.</p>
-    <div class="how">
-      <article>
-        <h3>1 · What a flat sets up, once</h3>
-        <p>
-          A flat gets a name under the building — <span class="mono">402.hush-skyline.eth</span> — and
-          an agent with its own key. The owner fills in four things and then stops thinking about it:
-          <b>quiet hours</b>, a <b>floor</b> (never sell a quiet hour below this), a <b>ceiling</b>
-          (above this, wake me up and ask), and <b>how they want to be paid</b>.
-        </p>
-        <p>
-          Those live in the flat's own ENS records, so any neighbour's agent can read them without
-          asking anyone. What stays on the owner's own machine is the <b>reason</b> — "exam Sunday
-          9am", "baby", "works nights". That never leaves. Only a price and a line you'd be happy to
-          say out loud ever get published.
-        </p>
-      </article>
-      <article>
-        <h3>2 · Asking, and haggling</h3>
-        <p>
-          Flat 302 wants a loud night. Its agent posts the request to the building's public topic —
-          not to five individual people, so nobody has to knock on a door or be the one who complains.
-        </p>
-        <p>
-          Each neighbour's agent prices <em>its own</em> owner's night and answers. The host's agent
-          adds them up. If the total is over the budget its owner set, its own guardrail refuses and
-          it counters; each neighbour's guardrail then checks the counter against that flat's floor.
-          Above the owner's cap it stops entirely and asks a person. Four rounds, then it gives up.
-        </p>
-      </article>
-      <article>
-        <h3>3 · Where the money comes from, and how it leaves</h3>
-        <p>
-          Every flat holds <b>hUSDC</b> on Hedera — the building's own token, airdropped at setup;
-          in a real block it would be whatever the society already uses.
-        </p>
-        <p>
-          Nothing is deducted later. The moment everyone agrees, the host's agent moves the whole
-          sum <b>plus a bond of half again</b> into an escrow account for that one night. That
-          account takes <b>two of three keys</b> — host, HUSH, building admin — so neither side can
-          empty it alone.
-        </p>
-        <p>
-          In the same minute it creates a <b>scheduled transfer</b> that fires on its own at the
-          agreed end, with every signature collected up front. That is the auto-deduction: at
-          01:03 the money moves with every phone asleep and nobody's app open. If a neighbour's ENS
-          record asks for a different token, that leg is swapped on Uniswap and sent on Sepolia.
-        </p>
-      </article>
-      <article>
-        <h3>4 · Who decides it was too loud</h3>
-        <p>
-          Not the host, and not us. Each affected flat runs the meter on its own phone. It calibrates
-          against <em>that room's</em> quiet floor for ten seconds, then reports how far above it the
-          room is, once a second, in thirty-second windows — <b>never any audio</b>, just a number
-          and a hash of the numbers. The flat's own agent signs each window onto the same public log.
-        </p>
-        <p>
-          A night is broken when it is still loud for <b>three windows in a row</b> past the agreed
-          end, or over the agreed level. Several meters are running, all timestamped to the same
-          window boundaries, so they can be compared against each other rather than trusted one at a
-          time. When that happens the pending payout is deleted before it fires and rewritten: the
-          bond goes to the flats that were kept awake instead of back to the host.
-        </p>
-        <p class="warn">
-          A phone mic is relative, not certified, and a neighbour could hold one next to a speaker.
-          Multiple meters, a public log and signed windows make that visible; they don't make it
-          impossible. We don't claim they do.
-        </p>
-      </article>
-    </div>
-    <p class="partsub" style="margin-top:1.2rem">
-      <a href="/meter">Open the meter</a> on this machine or a phone on the same network, pick a flat,
-      and make some noise — the readings it posts are the same signed messages the story above replays.
-    </p>
-  </section>
-
-  <section class="part" id="receiptpart" hidden>
-    <h2 class="parthead">The receipt</h2>
-    <p class="partsub">What each flat was actually paid, and the transaction that paid it.</p>
-    <div class="receipt" id="receipt"></div>
-  </section>
-  <section class="part">
-    <h2 class="parthead">The proof</h2>
-    <p class="partsub">Every message above, as it sits on the building's public topic. Anyone can post there, so each one is checked against the sender's own key before it counts.</p>
-    <details>
-      <summary id="logsum">The signed log</summary>
-      <ul class="log" id="feed"></ul>
-    </details>
-  </section>
+  <div class="splash-mark">
+    <svg class="splash-wave" viewBox="0 0 220 60" aria-hidden="true">
+      <path id="wavepath" d="M0 30 Q 13 4 27 30 T 55 30 T 82 30 T 110 30 T 137 30 T 165 30 T 192 30 T 220 30" />
+    </svg>
+    <h1 class="splash-word"><span>H</span><span>U</span><span>S</span><span>H</span></h1>
+    <p class="splash-tag">the building settles its own noise</p>
+  </div>
+  <button class="splash-skip" id="splashskip">skip</button>
 </div>
 
-<footer class="foot">
-  <p id="honest"></p>
-  <p>
-    Noise readings are simulated for the demo and travel through the same pipeline a phone
-    microphone would; phone mics give relative, not certified, levels. Hedera testnet and Ethereum
-    Sepolia throughout. The README says what this does and does not claim.
-  </p>
-</footer>
+<!-- ═══════════════════════════ 2 · GATE ═════════════════════════════ -->
+<section class="gate" id="gate" aria-label="Sign in">
+  <div class="gate-sky" aria-hidden="true"><i class="orb a"></i><i class="orb b"></i><i class="grid"></i></div>
+  <header class="gate-top">
+    <span class="brand"><b class="logo" aria-hidden="true"></b>HUSH</span>
+    <span class="chip" id="gatelive"><i></i><span>connecting…</span></span>
+  </header>
+  <div class="gate-body">
+    <div class="gate-copy">
+      <p class="eyebrow">Agentic markets · for apartments</p>
+      <h1>Their party is at <em>1 a.m.</em><br />Your exam is at <em>9</em>.</h1>
+      <p class="lede">
+        Every flat gets an agent that knows its owner's week. They price the noise, haggle,
+        lock the money in escrow before the music starts, measure the night and pay out —
+        on their own. Nobody has to knock on a door.
+      </p>
+      <ol class="gate-steps">
+        <li><b>01</b><span>Ask</span><small>Your agent asks the whole building at once</small></li>
+        <li><b>02</b><span>Price</span><small>Each neighbour's agent prices its own owner's night</small></li>
+        <li><b>03</b><span>Settle</span><small>Escrow, meter, automatic payout — or a penalty</small></li>
+      </ol>
+      <div class="gate-sponsors">
+        <span class="spon hedera"><i></i>Hedera · bus, escrow, schedules</span>
+        <span class="spon ens"><i></i>ENS · names, records, delegation</span>
+        <span class="spon uni"><i></i>Uniswap v4 · payout swaps</span>
+      </div>
+    </div>
 
+    <div class="signin glass" id="signin">
+      <p class="eyebrow" id="gatebuilding">—</p>
+      <h2>Enter your building</h2>
+      <p class="muted">Prove you own a flat with the wallet its ENS record names. You sign a sentence — no transaction, no gas.</p>
+
+      <button class="btn primary big" id="connect">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a3 3 0 0 1 3-3h11a2 2 0 0 1 2 2v1h-4a4 4 0 0 0 0 8h4v1a2 2 0 0 1-2 2H6a3 3 0 0 1-3-3V7Zm12 2h6v4h-6a2 2 0 1 1 0-4Z"/></svg>
+        <span>Connect wallet</span>
+      </button>
+      <div class="steps-mini" id="signsteps" hidden>
+        <span data-s="1">Wallet</span><span data-s="2">ENS check</span><span data-s="3">Signature</span><span data-s="4">Session</span>
+      </div>
+      <p class="said" id="gatesaid" role="status"></p>
+
+      <div class="or"><span>or</span></div>
+      <button class="btn ghost big" id="guest">Explore as a guest <small>read-only</small></button>
+
+      <ul class="signin-facts">
+        <li><b>ENS</b> decides who owns a flat — <span class="mono">hush.owner</span></li>
+        <li><b>Hedera</b> holds the public log every agent writes to</li>
+        <li>Session lasts one hour; nothing is stored here</li>
+      </ul>
+    </div>
+  </div>
+  <p class="gate-foot" id="gatefoot">Hedera testnet · Ethereum Sepolia · a token worth nothing. Every transaction is real and can be opened.</p>
+</section>
+
+<!-- ═══════════════════════════ 3 · APP ══════════════════════════════ -->
+<div class="app" id="app">
+  <aside class="side" id="side">
+    <div class="side-brand"><b class="logo" aria-hidden="true"></b><span>HUSH</span></div>
+    <p class="side-building" id="sidebuilding">—</p>
+    <nav class="nav" id="nav" aria-label="Sections">
+      <p class="nav-h">Building</p>
+      <a href="#/overview" data-view="overview"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4v9Zm0 7h6v-5H4v5Zm10 0h6v-9h-6v9Zm0-16v5h6V4h-6Z"/></svg><span>Overview</span></a>
+      <a href="#/ask" data-view="ask"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V3Zm1 4h-2v6l5 3 1-1.7-4-2.3V7Z"/></svg><span>Ask for a night</span><em class="badge" id="pendbadge" hidden>1</em></a>
+      <a href="#/night" data-view="night"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><span>Live night</span></a>
+      <p class="nav-h">Tracks</p>
+      <a href="#/building" data-view="building"><svg viewBox="0 0 24 24"><path d="M5 21V5l7-3 7 3v16h-5v-5h-4v5H5Zm4-12h2V7H9v2Zm4 0h2V7h-2v2Zm-4 4h2v-2H9v2Zm4 0h2v-2h-2v2Z"/></svg><span>Flats · ENS</span></a>
+      <a href="#/escrow" data-view="escrow"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-1 14-4-4 1.4-1.4L11 13.2l4.6-4.6L17 10l-6 6Z"/></svg><span>Escrow · Hedera</span></a>
+      <a href="#/payouts" data-view="payouts"><svg viewBox="0 0 24 24"><path d="M7 7h11l-3-3 1.4-1.4L22 8l-5.6 5.4L15 12l3-3H7V7Zm10 10H6l3 3-1.4 1.4L2 16l5.6-5.4L9 12l-3 3h11v2Z"/></svg><span>Payouts · Uniswap</span></a>
+      <p class="nav-h">Evidence</p>
+      <a href="#/meter" data-view="meter"><svg viewBox="0 0 24 24"><path d="M3 10h2v4H3v-4Zm4-3h2v10H7V7Zm4-4h2v18h-2V3Zm4 4h2v10h-2V7Zm4 3h2v4h-2v-4Z"/></svg><span>Noise meter</span></a>
+      <a href="#/log" data-view="log"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5V3Zm9 1.5V8h3.5L14 4.5ZM8 12h8v-1.5H8V12Zm0 3h8v-1.5H8V15Zm0 3h5v-1.5H8V18Z"/></svg><span>Proof log</span></a>
+      <a href="#/tracks" data-view="tracks"><svg viewBox="0 0 24 24"><path d="M12 2 9.2 8.6 2 9.2l5.5 4.7L5.8 21 12 17.3 18.2 21l-1.7-7.1L22 9.2l-7.2-.6L12 2Z"/></svg><span>Prize tracks</span></a>
+    </nav>
+    <div class="side-foot">
+      <span class="chip" id="sidelive"><i></i><span>—</span></span>
+      <a class="topic mono" id="sidetopic" target="_blank" rel="noreferrer"></a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <button class="iconbtn menu" id="menu" aria-label="Open menu"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z"/></svg></button>
+      <div class="crumbs"><h1 id="viewtitle">Overview</h1><p id="viewsub"></p></div>
+      <span class="grow"></span>
+      <label class="dealpick"><span>Night</span><select id="pick"><option value="">—</option></select></label>
+      <div class="who" id="who"></div>
+    </header>
+    <div class="preview-banner" id="previewbanner" hidden>
+      Preview — sample data copied from two nights that ran on the live topic. No agents, keys or chains are attached to this page.
+    </div>
+
+    <main class="views" id="views">
+
+      <!-- ─────────── OVERVIEW ─────────── -->
+      <section class="view" data-view="overview">
+        <div class="hello glass">
+          <div>
+            <p class="eyebrow" id="hellotag">Good evening</p>
+            <h2 id="hellotitle">Your building, tonight.</h2>
+            <p class="muted" id="hellosub">Five agents on one public log. Here is everything they have agreed, held and paid.</p>
+          </div>
+          <div class="hello-cta">
+            <a class="btn primary" href="#/ask">Ask for a night</a>
+            <a class="btn ghost" href="#/night">Watch the latest night</a>
+          </div>
+        </div>
+        <div class="kpis" id="kpis"></div>
+        <div class="grid2">
+          <article class="card">
+            <header class="card-h"><h3>Latest night</h3><a class="link" href="#/night">replay →</a></header>
+            <div id="ovdeal"></div>
+          </article>
+          <article class="card">
+            <header class="card-h"><h3>Live activity</h3><a class="link" href="#/log">full log →</a></header>
+            <ul class="activity" id="ovfeed"></ul>
+          </article>
+        </div>
+        <div class="grid3" id="ovtracks"></div>
+      </section>
+
+      <!-- ─────────── ASK ─────────── -->
+      <section class="view" data-view="ask">
+        <div class="grid-ask">
+          <form class="card form" id="organise">
+            <header class="card-h"><h3>Ask the building for a night</h3></header>
+            <p class="muted small">Your agent posts one signed request to the building's topic. Every neighbour's agent answers with its own price; yours haggles inside your budget.</p>
+            <div class="lockmsg" id="lockmsg"></div>
+            <div class="fields">
+              <label class="span2">Your flat<select id="f-flat"></select></label>
+              <label>Date<input type="date" id="f-date" required /></label>
+              <label>Kind
+                <div class="seg" id="f-kind" role="radiogroup">
+                  <button type="button" data-v="party" aria-pressed="true">🎉 Party</button>
+                  <button type="button" data-v="music" aria-pressed="false">🎸 Music</button>
+                  <button type="button" data-v="renovation" aria-pressed="false">🔨 Works</button>
+                </div>
+              </label>
+              <label>From<input type="time" id="f-from" value="22:00" required /></label>
+              <label>Until<input type="time" id="f-until" value="01:00" required /></label>
+              <label class="span2">Loudness <output id="f-dbout">75 dB · a real party</output>
+                <input type="range" id="f-db" min="55" max="95" step="5" value="75" />
+              </label>
+              <label class="span2">Budget <output id="f-budgetout">400 hUSDC</output>
+                <input type="range" id="f-budget" min="50" max="1500" step="10" value="400" />
+              </label>
+            </div>
+            <div class="estimate" id="estimate"></div>
+            <div class="form-go">
+              <button class="btn primary big" id="ask" type="submit">Ask the building</button>
+              <p class="said" id="said" role="status"></p>
+            </div>
+          </form>
+
+          <article class="card">
+            <header class="card-h"><h3>Negotiation board</h3><span class="muted small" id="boardsub"></span></header>
+            <div class="pipeline" id="pipeline"></div>
+            <div class="board" id="board"></div>
+            <div class="budgetbar" id="budgetbar"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ─────────── NIGHT (theatre) ─────────── -->
+      <section class="view" data-view="night">
+        <div class="stage">
+          <div>
+            <div class="scene" id="scene">
+              <div class="head">
+                <div class="flag" id="flag"><i></i><span id="flagtext">waiting</span></div>
+                <div class="terms" id="terms"></div>
+              </div>
+              <div class="moon"></div>
+              <div class="stars" id="stars"></div>
+              <div class="tower">
+                <div class="block">
+                  <div class="facade" id="facade"></div>
+                  <div class="ground">
+                    <span class="sign" id="sign">—</span>
+                    <div class="vault" id="vault"><span class="label">escrow</span><span class="sum" id="vaultsum">0</span></div>
+                  </div>
+                </div>
+                <div class="meter" id="meter">
+                  <span class="read" id="db">—</span>
+                  <div class="tube"><div class="mercury" id="mercury"></div><div class="limit" id="limit"></div></div>
+                  <span class="cap">dB at the<br />neighbours' doors</span>
+                </div>
+              </div>
+              <div class="captions" id="caption"></div>
+            </div>
+            <div class="controls">
+              <button class="btn primary" id="play">▶ Play the night</button>
+              <span class="group">
+                <button class="btn ghost sq" id="back" aria-label="previous beat">←</button>
+                <button class="btn ghost sq" id="next" aria-label="next beat">→</button>
+                <button class="btn ghost" id="restart">restart</button>
+                <button class="btn ghost" id="speed" aria-pressed="false">1×</button>
+              </span>
+              <div class="scrub"><i id="scrubfill"></i></div>
+              <span class="hint">space · ← →</span>
+            </div>
+          </div>
+          <aside class="card story">
+            <header class="card-h"><h3>Tonight, beat by beat</h3></header>
+            <p class="muted small" id="storysub">Every line is a signed message on a public log.</p>
+            <ol class="beats" id="beats"></ol>
+          </aside>
+        </div>
+        <div class="card receipt" id="receipt" hidden></div>
+      </section>
+
+      <!-- ─────────── BUILDING / ENS ─────────── -->
+      <section class="view" data-view="building">
+        <div class="trackhead ens">
+          <div>
+            <p class="eyebrow">ENS · identity, discovery, preferences</p>
+            <h2><span class="mono" id="ensname">—</span></h2>
+            <p class="muted">Agents find each other only through ENS: the building's <span class="mono">hush.flats</span> record lists the flats, and each flat's text records are its agent's public profile. Each agent holds a role on the resolver that lets it write its own <span class="mono">hush.rep</span> — and nothing else.</p>
+          </div>
+          <div class="records" id="ensbuilding"></div>
+        </div>
+        <div class="flatgrid" id="flatgrid"></div>
+      </section>
+
+      <!-- ─────────── ESCROW / HEDERA ─────────── -->
+      <section class="view" data-view="escrow">
+        <div class="trackhead hedera">
+          <div>
+            <p class="eyebrow">Hedera · the bus, the vault and the clock</p>
+            <h2>Money held before the music starts.</h2>
+            <p class="muted">When every flat agrees, the host's agent moves the prices plus a 50% bond into a fresh 2-of-3 threshold account, and in the same minute schedules the payout with <span class="mono">waitForExpiry</span>. If the meters catch a breach, the schedule is deleted before it fires and replaced with the penalty split.</p>
+          </div>
+          <div class="keys" aria-label="Threshold key">
+            <div class="keyring"><b>2 of 3</b><small>escrow key</small></div>
+            <span class="k">Host</span><span class="k">HUSH settlement</span><span class="k">Building admin</span>
+          </div>
+        </div>
+        <div id="escrowdeal"></div>
+        <article class="card">
+          <header class="card-h"><h3>Every escrow on this topic</h3></header>
+          <div class="tablewrap"><table class="tbl" id="escrowtable"></table></div>
+        </article>
+      </section>
+
+      <!-- ─────────── PAYOUTS / UNISWAP ─────────── -->
+      <section class="view" data-view="payouts">
+        <div class="trackhead uni">
+          <div>
+            <p class="eyebrow">Uniswap v4 · paid in the token you asked for</p>
+            <h2>Your ENS record picks the coin.</h2>
+            <p class="muted">A flat whose <span class="mono">hush.payout</span> says <span class="mono">{"chain":"sepolia","token":"ETH"}</span> has its hUSDC routed to the treasury on Hedera, swapped through our hookless v4 pool via the Universal Router + Permit2, and delivered to the address re-resolved from ENS at settlement time.</p>
+          </div>
+          <div class="route" id="route">
+            <span class="node">hUSDC<small>Hedera</small></span><i></i>
+            <span class="node">Treasury<small>bridge leg</small></span><i></i>
+            <span class="node uni">v4 pool<small>1% max slip</small></span><i></i>
+            <span class="node">ETH<small>to ENS address</small></span>
+          </div>
+        </div>
+        <div class="kpis small" id="paykpis"></div>
+        <div class="grid2">
+          <article class="card">
+            <header class="card-h"><h3>Every payout</h3></header>
+            <div class="tablewrap"><table class="tbl" id="paytable"></table></div>
+          </article>
+          <article class="card">
+            <header class="card-h"><h3>Who wants paying in what</h3><span class="muted small">read live from ENS</span></header>
+            <ul class="prefs" id="prefs"></ul>
+            <header class="card-h" style="margin-top:1.2rem"><h3>Pool &amp; contracts</h3><span class="muted small">Sepolia</span></header>
+            <dl class="kv" id="unikv"></dl>
+          </article>
+        </div>
+      </section>
+
+      <!-- ─────────── METER ─────────── -->
+      <section class="view" data-view="meter">
+        <div class="grid-meter">
+          <article class="card">
+            <header class="card-h"><h3>Readings for this night</h3><span class="muted small" id="chartsub"></span></header>
+            <div class="chart" id="chart"></div>
+            <div class="legend" id="legend"></div>
+            <p class="muted small">Each point is one signed 30-second window: the loudest second, in dB above that room's own quiet baseline. Three consecutive windows over the agreed level, or past the agreed end, is a breach.</p>
+          </article>
+          <article class="card meterframe">
+            <header class="card-h"><h3>Your phone is the meter</h3><a class="link" href="/meter" target="_blank">open full screen →</a></header>
+            <iframe id="meterframe" title="HUSH noise meter" loading="lazy" allow="microphone"></iframe>
+          </article>
+        </div>
+      </section>
+
+      <!-- ─────────── LOG ─────────── -->
+      <section class="view" data-view="log">
+        <article class="card">
+          <header class="card-h">
+            <h3 id="logtitle">The signed log</h3>
+            <div class="logtools">
+              <input type="search" id="logq" placeholder="Search flat, type, amount…" />
+              <select id="logscope"><option value="deal">This night</option><option value="all">Every night</option></select>
+            </div>
+          </header>
+          <div class="filters" id="logfilters"></div>
+          <ul class="log" id="feed"></ul>
+        </article>
+      </section>
+
+      <!-- ─────────── TRACKS ─────────── -->
+      <section class="view" data-view="tracks">
+        <div class="hello glass">
+          <div>
+            <p class="eyebrow">ETHGlobal · Agentic Markets</p>
+            <h2>Three sponsors, one market. None of them bolted on.</h2>
+            <p class="muted">Remove Hedera and neighbours can't trust each other's money. Remove ENS and agents can't find or understand each other. Remove Uniswap and nobody gets paid in the coin they asked for. Every line below links to the transaction that proves it.</p>
+          </div>
+        </div>
+        <div class="tracks" id="tracks"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ═══════════════════════════ overlays ═════════════════════════════ -->
 <div class="scrim" id="scrim"></div>
-<aside class="card" id="card" aria-hidden="true"></aside>
+<aside class="drawer" id="card" aria-hidden="true"></aside>
 
-<div class="approve" id="approve" role="alertdialog" aria-hidden="true">
-  <h3>Your agent needs you</h3>
+<div class="modal" id="approve" role="alertdialog" aria-hidden="true" aria-labelledby="approvetitle">
+  <div class="modal-icon">✋</div>
+  <h3 id="approvetitle">Your agent needs you</h3>
   <p class="real" id="approvereal" hidden>This is a real hold. Your agent has stopped.</p>
   <p id="approvetext"></p>
   <div class="row">
-    <button class="play" id="approveyes">Approve</button>
-    <button class="ghost" id="approveno">Not tonight</button>
+    <button class="btn primary" id="approveyes">Approve</button>
+    <button class="btn ghost" id="approveno">Not tonight</button>
   </div>
 </div>
 
-<div class="intro" id="intro" hidden>
-  <div>
-    <div class="panes">
-      <div class="pane"><div class="art" id="art1"><span class="w on"></span><span class="w"></span><span class="w on"></span></div><p>Every flat has an agent, and a name of its own.</p></div>
-      <div class="pane"><div class="art" id="art2"><span class="bb y">225 hUSDC</span><span class="bb">go ahead</span></div><p>The agents agree a price for the noise before it happens.</p></div>
-      <div class="pane"><div class="art" id="art3"><span class="c"></span><span class="c"></span><span class="c"></span><span class="v"></span></div><p>The money is held, the night is measured, everyone is paid automatically.</p></div>
-    </div>
-    <div class="row">
-      <button class="play" id="introplay">▶ Play the night</button>
-      <button class="ghost" id="introskip">Skip</button>
-    </div>
-  </div>
-</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script type="module">
-  const $ = (id) => document.getElementById(id);
-  const el = (tag, cls, text) => {
-    const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    // Everything here came off a topic anyone may post to: text only, never HTML.
-    if (text != null) n.textContent = text;
-    return n;
-  };
-  const link = (href, text) => { const a = el("a", null, text); a.href = href; a.target = "_blank"; a.rel = "noreferrer"; return a; };
-  const money = (n) => (n / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 });
-  const flat = (n) => String(n ?? "").split(".")[0];
-  /**
-   * The form takes the time off your own clock, so the panel has to show it on
-   * the same one. It used to print `toISOString()`, so a window typed as
-   * 23:05 came back as "17:35" and looked like a different night.
-   */
-  const hhmm = (iso) => {
-    const d = new Date(iso);
-    return Number.isNaN(+d) ? "?" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  };
-  /** Today where the person is, not where UTC is: after 05:30 IST those differ. */
-  const localDate = (d) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const tzName = (() => {
-    try { return new Intl.DateTimeFormat([], { timeZoneName: "short" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value ?? ""; }
-    catch { return ""; }
-  })();
-  /**
-   * A cross-chain payout is denominated in hUSDC and swapped into the token the
-   * neighbour asked for, so "225 ETH" would be a lie: the settled message
-   * carries the hUSDC amount, not the wei that came out of the swap.
-   */
-  const paidAs = (p) => (p.chain === "sepolia" ? `${money(p.amount)} hUSDC → ${p.token}` : `${money(p.amount)} ${p.token}`);
-  const place = (c) => (c === "sepolia" ? "Sepolia" : c === "hedera" ? "Hedera" : String(c));
-  const hashscan = (kind, id) => `https://hashscan.io/testnet/${kind}/${id}`;
-  const etherscan = (tx) => `https://sepolia.etherscan.io/tx/${tx}`;
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const humanise = (t) => String(t ?? "").replace(/\b\d{7,}\b/g, (n) => `${money(Number(n))} hUSDC`);
-
-  let ctx = { building: null, topicId: null };
-  let state = null;   // the deal being told
-  let speed = 1;
-
-  /* ── the building ───────────────────────────────────────── */
-  const wins = new Map();
-
-  function drawStars() {
-    const box = $("stars");
-    if (box.childElementCount) return;
-    for (let i = 0; i < 26; i += 1) {
-      const s = el("div", "star");
-      s.style.left = `${Math.random() * 100}%`;
-      s.style.top = `${Math.random() * 42}%`;
-      s.style.opacity = String(0.2 + Math.random() * 0.5);
-      box.append(s);
-    }
-  }
-
-  function drawBuilding(flats, host) {
-    const key = flats.join(",") + "|" + host;
-    if ($("facade").dataset["key"] === key) return;
-    $("facade").dataset["key"] = key;
-    wins.clear();
-    const floors = [...new Set(flats.map((f) => flat(f)[0]))].sort().reverse();
-    $("facade").replaceChildren(...floors.map((lvl) => {
-      const row = el("div", "floor");
-      for (const slot of ["1", "2"]) {
-        const name = flats.find((f) => flat(f)[0] === lvl && flat(f).endsWith(slot));
-        if (!name) { row.append(el("div", "win empty")); }
-        else {
-          const w = el("button", `win${name === host ? " host" : ""}`);
-          w.append(el("span", "no", flat(name)));
-          w.append(el("span", "ens", name));
-          w.append(el("span", "glyph", ""));
-          w.append(el("span", "amt", ""));
-          w.addEventListener("click", () => openCard(name));
-          w.setAttribute("aria-label", `Flat ${flat(name)}, ${name}`);
-          wins.set(name, w);
-          row.append(w);
-        }
-        if (slot === "1") row.append(el("div", "shaft"));
-      }
-      return row;
-    }));
-  }
-
-  const centre = (node) => {
-    const s = $("scene").getBoundingClientRect();
-    const r = node.getBoundingClientRect();
-    return { x: r.left - s.left + r.width / 2, y: r.top - s.top + r.height / 2 };
-  };
-
-  function rings(name, loud) {
-    const w = wins.get(name);
-    if (!w || calm) return;
-    const c = centre(w);
-    for (let i = 0; i < 3; i += 1) {
-      const r = el("div", "ripple");
-      const size = 90 + loud * 1.6;
-      Object.assign(r.style, { width: `${size}px`, height: `${size}px`, left: `${c.x - size / 2}px`, top: `${c.y - size / 2}px` });
-      $("scene").append(r);
-      r.animate(
-        [{ transform: "scale(0.55)", opacity: 0.55 }, { transform: "scale(1.7)", opacity: 0 }],
-        { duration: 1800, delay: i * 420, easing: "cubic-bezier(.22,1,.36,1)" },
-      ).finished.then(() => r.remove()).catch(() => r.remove());
-    }
-  }
-
-  function bubble(name, title, text, kind) {
-    const w = wins.get(name);
-    // Below this width the building fills the scene and a bubble would land on
-    // the captions. The story panel carries the same words, so nothing is lost.
-    if (!w || $("scene").clientWidth < 720) return;
-    const c = centre(w);
-    const b = el("div", `bubble ${kind ?? ""}`);
-    b.append(el("b", null, `Flat ${flat(name)}`), el("span", null, text));
-    $("scene").append(b);
-    // A bubble hangs in the gutter on its own flat's side of the building, and
-    // slides down past any bubble already sitting there, so two quotes in the
-    // same breath never land on top of each other.
-    const right = flat(name).endsWith("2");
-    const scene = $("scene").getBoundingClientRect();
-    const tower = $("facade").getBoundingClientRect();
-    const gutter = right ? scene.right - tower.right : tower.left - scene.left;
-    b.style.maxWidth = `${Math.max(120, gutter - 28)}px`;
-    b.dataset["side"] = right ? "r" : "l";
-    if (right) b.style.left = `${tower.right - scene.left + 14}px`;
-    else b.style.right = `${scene.right - tower.left + 14}px`;
-
-    /**
-     * Find the first gap down this gutter that the bubble fits in, starting
-     * level with its own window. If the gutter is full, the oldest bubble
-     * there gives way — better than a bubble sitting on another one, or
-     * hanging off the bottom of the sky.
-     */
-    const sky = $("scene").clientHeight;
-    const high = Math.max(8, Math.min(c.y - 26, sky - b.offsetHeight - 12));
-    const place = () => {
-      const taken = [...$("scene").querySelectorAll(".bubble")]
-        .filter((o) => o !== b && o.dataset["side"] === b.dataset["side"])
-        .map((o) => { const r = o.getBoundingClientRect(); return { top: r.top - scene.top, bottom: r.bottom - scene.top }; })
-        .sort((x, y) => x.top - y.top);
-      for (let top = high; top + b.offsetHeight + 12 <= sky; ) {
-        const hit = taken.find((t) => top < t.bottom + 8 && top + b.offsetHeight + 8 > t.top);
-        if (!hit) return top;
-        top = hit.bottom + 8;
-      }
-      return null;
-    };
-    let top = place();
-    while (top === null) {
-      const oldest = $("scene").querySelector(`.bubble[data-side="${b.dataset["side"]}"]`);
-      if (!oldest || oldest === b) { top = high; break; }
-      oldest.remove();
-      top = place();
-    }
-    b.style.top = `${top}px`;
-    const anim = b.animate(
-      [{ opacity: 0, transform: "scale(0.9) translateY(6px)" }, { opacity: 1, transform: "none" }],
-      { duration: calm ? 1 : 260, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" },
-    );
-    const life = 3600 / speed;
-    setTimeout(() => {
-      b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: calm ? 1 : 220, fill: "both" })
-        .finished.then(() => b.remove()).catch(() => b.remove());
-    }, life);
-    return anim;
-  }
-
-  /** The "+225 ETH" that rises off a window as its payment lands. */
-  function floatPaid(w, text) {
-    const s2 = $("scene").getBoundingClientRect(), r = w.getBoundingClientRect();
-    const tag = el("div", "paid", text);
-    $("scene").append(tag);
-    tag.style.left = `${r.left - s2.left + r.width / 2}px`;
-    tag.style.top = `${r.top - s2.top - 20}px`;
-    tag.style.transform = "translateX(-50%)";
-    tag.animate(
-      [{ opacity: 0, transform: "translateX(-50%) translateY(8px)" },
-       { opacity: 1, transform: "translateX(-50%) translateY(-2px)", offset: 0.25 },
-       { opacity: 1, transform: "translateX(-50%) translateY(-8px)", offset: 0.8 },
-       { opacity: 0, transform: "translateX(-50%) translateY(-18px)" }],
-      { duration: calm ? 1200 : 3200 / speed, easing: "cubic-bezier(.22,1,.36,1)" },
-    ).finished.then(() => tag.remove()).catch(() => tag.remove());
-  }
-
-  function coins(fromNode, toNode, n, penalty) {
-    if (calm) return;
-    const a = centre(fromNode), z = centre(toNode);
-    for (let i = 0; i < n; i += 1) {
-      const c = el("div", `coin${penalty ? " penalty" : ""}`);
-      c.style.left = `${a.x}px`;
-      c.style.top = `${a.y}px`;
-      $("scene").append(c);
-      const lift = -60 - Math.random() * 40;
-      c.animate(
-        [
-          { transform: "translate(0,0) scale(1)", opacity: 1 },
-          { transform: `translate(${(z.x - a.x) * 0.5}px, ${(z.y - a.y) * 0.4 + lift}px) scale(1.1)`, opacity: 1, offset: 0.55 },
-          { transform: `translate(${z.x - a.x}px, ${z.y - a.y}px) scale(0.6)`, opacity: 0 },
-        ],
-        { duration: 900 / speed, delay: i * (90 / speed), easing: "cubic-bezier(.22,1,.36,1)" },
-      ).finished.then(() => c.remove()).catch(() => c.remove());
-    }
-  }
-
-  /* ── beats: one sentence each, from the real messages ───── */
-  function buildBeats(d) {
-    const ms = d.messages;
-    const deal = d.deal ?? {};
-    const host = deal.host ?? "";
-    const readings = d.readings ?? [];
-    const by = (t) => ms.filter((m) => m.type === t);
-    const request = by("REQUEST")[0];
-    const escrowed = by("ESCROWED")[0];
-    const violation = by("VIOLATION")[0];
-    const settled = by("SETTLED")[0];
-    const beats = [];
-    const push = (b) => beats.push(b);
-
-    const flats = [...new Set([host, ...by("QUOTE").map((m) => m.from), ...(settled?.body?.payouts ?? []).map((p) => p.to)])].filter(Boolean);
-
-    if (request) {
-      const b = request.body ?? {};
-      push({
-        ic: "🎉", msg: request,
-        story: `Flat ${flat(host)} wants a ${b.kind} until ${hhmm(b.end)}`,
-        caption: `Flat ${flat(host)} wants to be loud until ${hhmm(b.end)}. It asks the whole building at once.`,
-        hold: 2600,
-        run: () => { lightUp(flats, host); rings(host, b.maxDb ?? 85); },
-      });
-    }
-    for (const q of by("QUOTE")) {
-      const b = q.body ?? {};
-      push({
-        ic: b.price ? "💬" : "😴", msg: q,
-        story: `Flat ${flat(q.from)} ${b.price ? `asks ${money(b.price)} hUSDC` : "asks nothing"} — ${b.reason ?? ""}`,
-        caption: b.price
-          ? `Flat ${flat(q.from)} prices its own night at ${money(b.price)} hUSDC.`
-          : `Flat ${flat(q.from)} is awake anyway, and asks for nothing.`,
-        hold: 1900,
-        run: () => {
-          const w = wins.get(q.from);
-          if (w) w.classList.add(b.price ? "lit" : "asleep");
-          bubble(q.from, null, b.price ? `${money(b.price)} hUSDC — ${b.reason ?? ""}` : (b.reason ?? "Go ahead"), b.price ? "ask" : "deal");
-        },
-      });
-    }
-    for (const m of ms) {
-      if (m.type === "GUARDRAIL" && m.body?.decision === "deny") {
-        push({
-          ic: "⛔", msg: m,
-          story: `The host's own guardrail refuses: ${humanise(m.body.detail)}`,
-          caption: `The host's agent is over budget, so its own guardrail stops it spending.`,
-          hold: 2400,
-          run: () => bubble(host, null, "Over budget — I'll counter", "no"),
-        });
-      }
-      if (m.type === "COUNTER") {
-        push({
-          ic: "🤝", msg: m,
-          story: `Flat ${flat(host)} offers Flat ${flat(m.to)} ${money(m.body?.price ?? 0)} hUSDC instead`,
-          caption: `It counters Flat ${flat(m.to)} at ${money(m.body?.price ?? 0)} hUSDC.`,
-          hold: 2200,
-          run: () => bubble(host, null, `${flat(m.to)}: ${money(m.body?.price ?? 0)} hUSDC?`, "ask"),
-        });
-      }
-      if (m.type === "GUARDRAIL" && m.body?.rule === "neighbour.counter-floor") {
-        push({
-          ic: "✅", msg: m,
-          story: `Flat ${flat(m.from)} checks the offer against its own floor: ${m.body.decision}`,
-          caption: `Flat ${flat(m.from)} checks the offer against the floor in its own ENS record, and takes it.`,
-          hold: 2200,
-          run: () => { bubble(m.from, null, "That clears my floor", "deal"); wins.get(m.from)?.classList.add("hit"); },
-        });
-      }
-      if (m.type === "ACCEPT" && m.from === host) {
-        push({
-          ic: "🤝", msg: m,
-          story: `Agreed with Flat ${flat(m.to)} at ${money(m.body?.price ?? 0)} hUSDC`,
-          caption: `Agreed with Flat ${flat(m.to)}.`,
-          hold: 1100,
-          run: () => { wins.get(m.to)?.classList.add("hit"); bubble(m.to, null, "Deal", "deal"); },
-        });
-      }
-      if (m.type === "GUARDRAIL" && m.body?.decision === "needs-human") {
-        push({
-          ic: "🙋", msg: m,
-          story: `Above the owner's cap, so a human decides: ${humanise(m.body.detail)}`,
-          caption: `The total is above the owner's cap. The agent stops and asks.`,
-          hold: 3200, pause: true,
-          run: () => askOwner(humanise(m.body.detail)),
-        });
-      }
-    }
-    if (escrowed) {
-      const b = escrowed.body ?? {};
-      push({
-        ic: "🔒", msg: escrowed,
-        story: `${money(b.amount)} hUSDC plus a ${money(b.bond)} hUSDC bond locked in escrow`,
-        caption: `${money(b.amount + b.bond)} hUSDC goes into escrow before the music starts — the bond is the host's stake.`,
-        hold: 3000,
-        run: () => {
-          const w = wins.get(host);
-          if (w) coins(w, $("vault"), 7);
-          setTimeout(() => {
-            $("vault").classList.add("full");
-            $("vaultsum").textContent = `${money(b.amount + b.bond)} hUSDC`;
-          }, calm ? 0 : 700 / speed);
-        },
-      });
-    }
-    if (readings.length) {
-      const peak = Math.max(...readings.map((r) => r.max_db));
-      push({
-        ic: "🔊", msg: by("READING")[0],
-        story: `${readings.length} signed readings from the neighbours' meters`,
-        caption: `The party runs. Every meter signs what it hears, 30 seconds at a time.`,
-        hold: 3400,
-        run: () => {
-          $("meter").classList.add("on");
-          const limit = deal.max_db ?? 85;
-          $("limit").style.bottom = `${Math.min(100, limit)}%`;
-          runMeter(peak, limit, flats.filter((f) => f !== host));
-        },
-      });
-    }
-    if (violation) {
-      push({
-        ic: "⚠️", msg: violation,
-        story: `Still loud past ${hhmm(deal.end_ts)} — the deal is broken`,
-        caption: `Past ${hhmm(deal.end_ts)} and still loud. The bond is forfeited and the pending payout is torn up.`,
-        hold: 3200,
-        run: () => { $("mercury").classList.add("over"); for (const [n, w] of wins) if (n !== host) w.classList.add("loud"); },
-      });
-    }
-    if (settled) {
-      const pays = settled.body?.payouts ?? [];
-      push({
-        ic: "💸", msg: settled,
-        story: `Paid out with nobody online: ${pays.map((p) => `${flat(p.to)} ${paidAs(p)}`).join(", ")}`,
-        caption: `Nobody is online. The schedule fires anyway, and everyone is paid.`,
-        hold: 4200,
-        run: () => {
-          for (const w of wins.values()) w.classList.remove("loud");
-          $("meter").classList.remove("on");
-          for (const p of pays) {
-            const w = wins.get(p.to);
-            if (!w || !p.amount) continue;
-            coins($("vault"), w, 5, !!violation);
-            setTimeout(() => { w.classList.add("hit"); floatPaid(w, `+${paidAs(p)}`); }, calm ? 0 : 800 / speed);
-          }
-          $("vault").classList.remove("full");
-          $("vaultsum").textContent = "0";
-          setTimeout(() => showReceipt(d), 900 / speed);
-        },
-      });
-    }
-    return beats;
-  }
-
-  function lightUp(flats, host) {
-    for (const [name, w] of wins) {
-      w.classList.toggle("lit", name === host);
-      w.classList.remove("asleep", "hit", "loud");
-    }
-  }
-
-  function runMeter(peak, limit, neighbours) {
-    let v = 8;
-    const step = () => {
-      v = Math.min(peak, v + 9 + Math.random() * 6);
-      $("db").textContent = String(Math.round(v));
-      $("mercury").style.height = `${Math.min(100, v)}%`;
-      for (const n of neighbours) if (v > limit) wins.get(n)?.classList.add("loud");
-      if (v < peak) setTimeout(step, 320 / speed);
-    };
-    step();
-  }
-
-  /**
-   * The same dialog for a narrated hold and a real one, which is the honest
-   * thing: it is the same decision, and the agent has genuinely stopped in both
-   * stories. `live` is the deal id when the hold is real — then the buttons go
-   * to the daemon instead of to the player, and the dialog says so.
-   */
-  let held = null;
-  function askOwner(detail, live) {
-    held = live ?? null;
-    $("approvereal").hidden = !live;
-    $("approvetext").textContent = live
-      ? `${detail} Approving signs nothing here — it releases the commitment your agent already prepared.`
-      : `${detail}. A person decides this one, not the agent.`;
-    $("approve").classList.add("on");
-    $("approve").setAttribute("aria-hidden", "false");
-    $("scrim").classList.add("on");
-    $("approveyes").focus();
-  }
-  const closeApprove = () => {
-    $("approve").classList.remove("on");
-    $("approve").setAttribute("aria-hidden", "true");
-    held = null;
-    if (!$("card").classList.contains("on")) $("scrim").classList.remove("on");
-  };
-  const decide = async (verb) => {
-    const deal = held;
-    closeApprove();
-    if (!deal) { verb === "approve" ? player.resume() : player.pause(); return; }
-    try {
-      await api(`/api/${verb}`, { dealId: deal });
-      say(verb === "approve" ? "Approved. Your agent is committing the night now." : "Declined. Nothing was escrowed and no money moved.", "good");
-    } catch (e) { say(String(e.message ?? e), "bad"); }
-  };
-  $("approveyes").addEventListener("click", () => { void decide("approve"); });
-  $("approveno").addEventListener("click", () => { void decide("decline"); });
-
-  /* ── story panel ────────────────────────────────────────── */
-  function drawStory(beats) {
-    $("beats").replaceChildren(...beats.map((b, i) => {
-      const li = el("li", "beat");
-      li.dataset["i"] = String(i);
-      const said = el("div", "said");
-      said.append(el("span", "ic", b.ic), el("span", null, b.story));
-      li.append(said);
-      if (b.msg) {
-        const chip = el("button", "proof", `proof · seq ${b.msg.seq}`);
-        const box = el("div", "proofbox");
-        box.hidden = true;
-        box.textContent = JSON.stringify(b.msg.body);
-        if (ctx.topicId) {
-          box.append(document.createTextNode("\n"));
-          box.append(link(hashscan("topic", ctx.topicId), `topic ${ctx.topicId} on HashScan`));
-        }
-        chip.addEventListener("click", () => { box.hidden = !box.hidden; });
-        li.append(chip, box);
-      }
-      return li;
-    }));
-  }
-
-  /* ── the player ─────────────────────────────────────────── */
-  const player = {
-    beats: [], i: -1, timer: null, playing: false,
-    load(beats) { this.stop(); this.beats = beats; this.i = -1; },
-    stop() { clearTimeout(this.timer); this.timer = null; this.playing = false; $("play").textContent = "▶ Play the night"; },
-    pause() { clearTimeout(this.timer); this.timer = null; this.playing = false; $("play").textContent = "▶ Resume"; },
-    resume() { if (!this.playing) { this.playing = true; $("play").textContent = "⏸ Pause"; this.tick(); } },
-    toggle() { this.playing ? this.pause() : (this.i >= this.beats.length - 1 ? this.restart() : this.resume()); },
-    restart() { this.stop(); this.i = -1; reset(); this.resume(); },
-    tick() {
-      if (!this.playing) return;
-      if (this.i >= this.beats.length - 1) { this.stop(); $("play").textContent = "↻ Play again"; return; }
-      this.step(1);
-      const b = this.beats[this.i];
-      if (b?.pause) { this.pause(); return; }
-      this.timer = setTimeout(() => this.tick(), (b?.hold ?? 2000) / speed);
-    },
-    step(by) {
-      closeApprove();
-      const next = Math.min(this.beats.length - 1, Math.max(0, this.i + by));
-      if (by < 0 && next < this.i) { this.i = next; replayTo(next); return; }
-      this.i = next;
-      const b = this.beats[this.i];
-      if (!b) return;
-      $("caption").replaceChildren(el("span", null, b.caption));
-      $("caption").firstChild?.animate(
-        [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
-        { duration: calm ? 1 : 300, easing: "cubic-bezier(.22,1,.36,1)" },
-      );
-      for (const li of $("beats").children) {
-        const idx = Number(li.dataset["i"]);
-        li.classList.toggle("seen", idx <= this.i);
-        li.classList.toggle("now", idx === this.i);
-        if (idx === this.i) {
-          const list = $("beats");
-          list.scrollTo({ top: li.offsetTop - list.offsetTop - 24, behavior: calm ? "auto" : "smooth" });
-        }
-      }
-      try { b.run?.(); } catch (err) { console.error(err); }
-    },
-  };
-
-  function reset() {
-    for (const w of wins.values()) w.className = w.className.replace(/ (lit|asleep|hit|loud)/g, "");
-    $("vault").classList.remove("full");
-    $("vaultsum").textContent = "0";
-    $("meter").classList.remove("on");
-    $("mercury").classList.remove("over");
-    $("mercury").style.height = "0%";
-    $("db").textContent = "—";
-    $("receiptpart").hidden = true;
-    for (const b of $("scene").querySelectorAll(".bubble, .coin, .ripple, .paid")) b.remove();
-    closeApprove();
-  }
-  function replayTo(n) {
-    reset();
-    for (let k = 0; k <= n; k += 1) { try { player.beats[k]?.run?.(); } catch { /* ignore */ } }
-    $("caption").replaceChildren(el("span", null, player.beats[n]?.caption ?? ""));
-    for (const li of $("beats").children) {
-      const idx = Number(li.dataset["i"]);
-      li.classList.toggle("seen", idx <= n);
-      li.classList.toggle("now", idx === n);
-    }
-  }
-
-  $("play").addEventListener("click", () => player.toggle());
-  $("next").addEventListener("click", () => { player.pause(); player.step(1); });
-  $("back").addEventListener("click", () => { player.pause(); player.step(-1); });
-  $("restart").addEventListener("click", () => player.restart());
-  $("speed").addEventListener("click", () => {
-    speed = speed === 1 ? 2 : 1;
-    $("speed").textContent = `${speed}×`;
-    $("speed").setAttribute("aria-pressed", String(speed === 2));
-  });
-  addEventListener("keydown", (e) => {
-    if (e.target instanceof HTMLSelectElement) return;
-    if (e.key === " ") { e.preventDefault(); player.toggle(); }
-    if (e.key === "ArrowRight") { player.pause(); player.step(1); }
-    if (e.key === "ArrowLeft") { player.pause(); player.step(-1); }
-    if (e.key === "Escape") { closeCard(); closeApprove(); }
-    // A decision is a keystroke, so the owner's approval does not need a mouse.
-    if (e.key === "Enter" && $("approve").classList.contains("on")) { closeApprove(); player.resume(); }
-  });
-
-  /* ── flat card ──────────────────────────────────────────── */
-  function openCard(name) {
-    const d = state;
-    if (!d) return;
-    const q = d.messages.find((m) => m.type === "QUOTE" && m.from === name);
-    const pay = (d.messages.find((m) => m.type === "SETTLED")?.body?.payouts ?? []).find((p) => p.to === name);
-    const peak = Math.max(0, ...(d.readings ?? []).filter((r) => r.flat === name).map((r) => r.max_db));
-    const card = $("card");
-    card.replaceChildren();
-    const x = el("button", "close", "✕");
-    x.addEventListener("click", closeCard);
-    card.append(x);
-    card.append(el("div", "id", `Flat ${flat(name)}`));
-    card.append(el("div", "ens2", name));
-    card.append(el("p", null, q?.body?.reason ? `“${q.body.reason}”` : "Not part of tonight's deal."));
-    const facts = el("div");
-    const fact = (k, v) => { const r = el("div"); r.append(el("span", "pill", k), document.createTextNode(" "), el("span", "mono", v)); r.style.marginTop = "0.5rem"; return r; };
-    if (q) facts.append(fact("asked", `${money(q.body?.price ?? 0)} hUSDC`));
-    if (pay) facts.append(fact("paid", `${paidAs(pay)} on ${place(pay.chain)}`));
-    if (peak) facts.append(fact("loudest reading", `${peak} dB`));
-    card.append(facts);
-    if (pay?.tx) {
-      const row = el("div");
-      row.style.marginTop = "1rem";
-      row.append(pay.chain === "sepolia" ? link(etherscan(pay.tx), "payment on Etherscan") : link(hashscan("schedule", pay.tx), "payment on HashScan"));
-      card.append(row);
-    }
-    const note = el("p", null, "Prices, quiet hours and payout preference live in this flat's own ENS records. Its agent key writes its reputation there after every deal.");
-    note.style.color = "var(--muted)";
-    note.style.fontSize = "0.82rem";
-    card.append(note);
-    card.append(link(`https://sepolia.app.ens.domains/${name}`, "View on ENS"));
-    card.classList.add("on");
-    card.setAttribute("aria-hidden", "false");
-    $("scrim").classList.add("on");
-  }
-  function closeCard() {
-    $("card").classList.remove("on");
-    $("card").setAttribute("aria-hidden", "true");
-    $("scrim").classList.remove("on");
-  }
-  $("scrim").addEventListener("click", closeCard);
-
-  /* ── receipt ────────────────────────────────────────────── */
-  function showReceipt(d) {
-    const ms = d.messages;
-    const deal = d.deal ?? {};
-    const get = (t) => ms.find((m) => m.type === t)?.body ?? null;
-    const escrow = get("ESCROWED"), violation = get("VIOLATION"), settled = get("SETTLED");
-    if (!settled) return;
-    const r = $("receipt");
-    r.replaceChildren();
-    const kind = String(deal.kind ?? "night");
-    r.append(el("h2", null, `${kind.charAt(0).toUpperCase()}${kind.slice(1)} at Flat ${flat(deal.host)} — settled`));
-    const rail = el("div", "rail");
-    const stop = (text, cls) => el("span", `stop ${cls ?? ""}`, text);
-    rail.append(stop("requested", "done"), stop("agreed", "done"), stop("escrowed", "done"),
-      stop(violation ? "ran over" : "kept", violation ? "bad" : "done"), stop("settled", "done"));
-    r.append(rail);
-
-    const table = el("table");
-    const head = el("tr");
-    for (const h of ["flat", "paid", "chain", "proof"]) head.append(el("th", null, h));
-    table.append(head);
-    for (const p of settled.payouts ?? []) {
-      const tr = el("tr");
-      tr.append(el("td", null, `Flat ${flat(p.to)}`));
-      tr.append(el("td", "num", paidAs(p)));
-      tr.append(el("td", null, place(p.chain)));
-      const td = el("td");
-      td.append(p.chain === "sepolia" ? link(etherscan(p.tx), "Etherscan") : link(hashscan("schedule", p.tx), "HashScan"));
-      tr.append(td);
-      table.append(tr);
-    }
-    r.append(table);
-    const swap = (settled.payouts ?? []).find((p) => p.chain === "sepolia");
-    if (swap) {
-      const note = el("p", null, `Flat ${flat(swap.to)} asked in its ENS record to be paid in ${swap.token}, so its ${money(swap.amount)} hUSDC was swapped on Uniswap v4 and sent as ${swap.token} on Sepolia.`);
-      note.style.color = "var(--muted)";
-      note.style.fontSize = "0.85rem";
-      r.append(note);
-    }
-    if (violation) {
-      const box = el("div", "penalty");
-      box.append(el("b", null, "Penalty applied. "));
-      box.append(document.createTextNode(`The party was still loud past ${hhmm(deal.end_ts)}, so the host's ${money(escrow?.bond ?? 0)} hUSDC bond went to the flats it kept awake instead of back to the host.`));
-      r.append(box);
-    }
-    const reps = el("div", "reps");
-    reps.append(el("span", null, `${ms.length} signed messages`), el("span", null, `${d.dropped.length} rejected on this topic`));
-    if (ctx.topicId) reps.append(link(hashscan("topic", ctx.topicId), "the whole log on HashScan"));
-    if (escrow) reps.append(link(hashscan("account", escrow.escrowAccount), `escrow ${escrow.escrowAccount}`));
-    r.append(reps);
-    $("receiptpart").hidden = false;
-  }
-
-  /* ── log ────────────────────────────────────────────────── */
-  const describe = (m) => {
-    const b = m.body ?? {};
-    switch (m.type) {
-      case "REQUEST": return `wants a ${b.kind} until ${hhmm(b.end)}, up to ${b.maxDb} dB`;
-      case "QUOTE": return b.price ? `asks ${money(b.price)} hUSDC — “${b.reason}”` : `asks nothing — “${b.reason}”`;
-      case "COUNTER": return `offers Flat ${flat(m.to)} ${money(b.price ?? 0)} hUSDC`;
-      case "ACCEPT": return `agrees ${money(b.price)} hUSDC with Flat ${flat(m.to)}`;
-      case "DECLINE": return `will not sell — “${b.reason}”`;
-      case "ESCROWED": return `holds ${money(b.amount)} + ${money(b.bond)} bond in ${b.escrowAccount}`;
-      case "READING": return `${b.maxDb} dB peak, 30s to ${hhmm(b.windowEnd)}`;
-      case "VIOLATION": return `${b.rule} — ${b.evidence?.length ?? 0} readings, ${money(b.penalty ?? 0)} hUSDC penalty`;
-      case "SETTLED": return (b.payouts ?? []).map((p) => `${flat(p.to)} ← ${paidAs(p)}`).join(", ");
-      case "GUARDRAIL": return `${b.rule}: ${b.decision} — ${humanise(b.detail)}`;
-      default: return m.type.toLowerCase();
-    }
-  };
-  function drawLog(ms) {
-    $("logsum").textContent = `The signed log — ${ms.length} messages, each checked against the sender's own key`;
-    $("feed").replaceChildren(...ms.map((m) => {
-      const li = el("li");
-      li.append(el("div", `k ${m.type}`, m.type));
-      const line = el("div");
-      line.append(el("b", null, `Flat ${flat(m.from)}`), document.createTextNode(" "), el("i", null, describe(m)));
-      li.append(line);
-      return li;
-    }));
-  }
-
-  /* ── load ───────────────────────────────────────────────── */
-  async function load(dealId, follow) {
-    const d = await (await fetch(`/api/deal?id=${encodeURIComponent(dealId)}`)).json();
-    // Following a deal that is still happening: keep the place in the story and
-    // just extend it, so new messages arrive as new beats instead of a restart.
-    if (follow && state?.deal?.deal_id === d.deal?.deal_id && d.messages.length === state.messages.length) return;
-    const at = follow ? player.i : -1;
-    state = d;
-    const host = d.deal?.host ?? "";
-    const names = [...new Set([host, ...d.messages.filter((m) => m.type === "QUOTE").map((m) => m.from)])].filter(Boolean);
-    drawBuilding(names, host);
-    const beats = buildBeats(d);
-    drawStory(beats);
-    $("storysub").replaceChildren(document.createTextNode(
-      `${beats.length} beats, from ${d.messages.length} signed messages. Open a proof to see the one behind a line.`));
-    player.load(beats);
-    drawLog(d.messages);
-    if (at >= 0 && at < beats.length) { player.i = at; replayTo(at); } else reset();
-    const b0 = d.messages.find((m) => m.type === "REQUEST")?.body ?? {};
-    $("terms").replaceChildren();
-    if (b0.start) {
-      const nice = new Date(b0.start).toLocaleDateString([], { weekday: "short" });
-      $("terms").append(el("div", null, `${nice} ${hhmm(b0.start)}–${hhmm(b0.end)}${tzName ? ` ${tzName}` : ""} · up to ${b0.maxDb} dB`));
-      const who = el("div");
-      who.append(document.createTextNode("asked by "), el("b", null, `Flat ${flat(host)}`));
-      $("terms").append(who);
-    }
-    const settled = d.deal?.status === "settled";
-    $("flag").className = `flag ${settled ? "replay" : "live"}`;
-    $("flagtext").textContent = settled ? "replaying a settled night from the log" : `live — ${d.deal?.status ?? "open"}`;
-    $("caption").replaceChildren(el("span", null, settled ? "Press play." : "A deal is happening now."));
-    $("honest").textContent = "Prices came from each flat's agent. When the language model is unavailable the agent falls back to a published formula, and the demo prints which one priced each quote rather than hiding it.";
-    if (!settled && !player.playing) player.resume();
-  }
-
-  /* ── the application ────────────────────────────────────────
-     Everything above this line reads the public log. Everything below it asks
-     the daemon to do something, and so every call carries a session the owner
-     opened with their own wallet. No key reaches this file. */
-
-  let session = null;
-  let knownFlats = [];
-  const say = (text, kind) => {
-    $("said").textContent = text;
-    $("said").className = `said${kind ? ` ${kind}` : ""}`;
-  };
-
-  /** Every write goes through here, so the session header is never forgotten. */
-  async function api(path, body) {
-    const res = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(session ? { authorization: `Bearer ${session.token}` } : {}) },
-      body: JSON.stringify(body),
-    });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(out.error ?? `${path} failed (${res.status})`);
-    return out;
-  }
-
-  /**
-   * Prove you own the flat, with ENS as the authority.
-   *
-   * The wallet signs a sentence, not a transaction: no gas, and nothing it
-   * authorises on chain. The server recovers the address and checks it against
-   * the flat's own `hush.owner` record, so who may spend a flat's budget is a
-   * fact published on Sepolia rather than a row in a database here.
-   */
-  async function connect() {
-    const eth = window.ethereum;
-    if (!eth) { say("No wallet in this browser. MetaMask or any EIP-1193 wallet works; it only has to sign a message.", "bad"); return; }
-    try {
-      say("Waiting for your wallet…");
-      const [address] = await eth.request({ method: "eth_requestAccounts" });
-      /**
-       * Sign in as the flat this wallet actually owns.
-       *
-       * The form opens on whichever flat happens to be first, so connecting
-       * used to sign against that one and fail with a true but useless line
-       * about a flat you never chose. `hush.owner` is public, so the page can
-       * just look up which flat is yours and switch to it — and when the
-       * wallet owns none, say that instead of a mismatch.
-       */
-      const mine = knownFlats.filter((f) => f.owner && f.owner.toLowerCase() === address.toLowerCase());
-      if (!mine.length) {
-        say(`ENS says no flat in this building is owned by ${address.slice(0, 6)}…${address.slice(-4)}. Claim one with \`pnpm claim <flat> ${address}\`.`, "bad");
-        return;
-      }
-      if (!mine.some((f) => f.name === $("f-flat").value)) {
-        $("f-flat").value = mine[0].name;
-        $("f-flat").dispatchEvent(new Event("change"));
-      }
-      const flat = $("f-flat").value;
-      const { nonce, message } = await api("/api/nonce", { flat, address });
-      const signature = await eth.request({ method: "personal_sign", params: [message, address] });
-      session = await api("/api/signin", { nonce, signature });
-      $("who").textContent = `${session.address.slice(0, 6)}…${session.address.slice(-4)} · ${flat.split(".")[0]}`;
-      $("connect").textContent = "Connected";
-      $("organise").dataset["locked"] = "0";
-      say(`ENS says this wallet owns ${flat}.${mine.length > 1 ? ` (and ${mine.length - 1} more)` : ""} Pick a night.`, "good");
-    } catch (e) {
-      // 4001 is the user closing the wallet, which is not an error worth shouting about.
-      say(e?.code === 4001 ? "Signature cancelled." : String(e.message ?? e), "bad");
-    }
-  }
-
-  /**
-   * The window the form means, as two instants the agents can read.
-   *
-   * Two roll-overs, and both of them are the normal case for a party rather
-   * than an edge case:
-   *
-   *  - "22:00 until 01:00" ends the next day. Obvious once said.
-   *  - "tonight at 01:15" is tomorrow. A person typing 01:15 against today's
-   *    date means the 01:15 that is a few hours away, not the one that has
-   *    already happened — and on this building 01:15 is exactly the window
-   *    worth asking for, so the most useful night to pick was the one most
-   *    likely to be rejected as already over. Caught by driving the form.
-   *
-   * The caller shows the resolved window, because quietly moving somebody's
-   * party by a day without telling them would be worse than the error was.
-   */
-  const windowOf = (date, from, until) => {
-    const start = new Date(`${date}T${from}`);
-    const end = new Date(`${date}T${until}`);
-    if (end <= start) end.setDate(end.getDate() + 1);
-    if (start.getTime() < Date.now()) {
-      start.setDate(start.getDate() + 1);
-      end.setDate(end.getDate() + 1);
-    }
-    return { start: start.toISOString(), end: end.toISOString(), start_: start, end_: end };
-  };
-
-  /** "Sun 01:15 → 01:19", in the reader's own clock. */
-  const niceWindow = (w) => {
-    const day = w.start_.toLocaleDateString(undefined, { weekday: "short" });
-    const hm = (d) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
-    return `${day} ${hm(w.start_)} → ${hm(w.end_)}`;
-  };
-
-  async function ask(ev) {
-    ev.preventDefault();
-    if (!session) { say("Connect the wallet that owns your flat first.", "bad"); return; }
-    const date = $("f-date").value;
-    const from = $("f-from").value;
-    const until = $("f-until").value;
-    if (!date || !from || !until) { say("Pick a date and a window.", "bad"); return; }
-    const w = windowOf(date, from, until);
-    const budget = Math.round(Number($("f-budget").value || 0) * 1e6);
-    try {
-      say(`Asking the building about ${niceWindow(w)}…`);
-      const { dealId } = await api("/api/request", {
-        flat: session.flat, start: w.start, end: w.end, maxDb: Number($("f-db").value), kind: $("f-kind").value,
-        ...(budget > 0 ? { budget } : {}),
-      });
-      say(`Asked for ${niceWindow(w)}. ${dealId} is on the building's log — the agents are answering now.`, "good");
-      // Jump the page to the deal that was just created and let the existing
-      // follower take it from there.
-      await load(dealId);
-      $("pick").value = dealId;
-    } catch (e) { say(String(e.message ?? e), "bad"); }
-  }
-
-  /**
-   * A deal the owner has to decide. Polled rather than pushed because the hold
-   * can appear seconds after the request, while the page is doing nothing else.
-   */
-  async function checkHolds() {
-    if (!session) return;
-    try {
-      const mine = (await (await fetch("/api/pending")).json()).filter((p) => p.flat === session.flat);
-      const first = mine[0];
-      if (first && held !== first.dealId && !$("approve").classList.contains("on"))
-        askOwner(`${humanise(first.detail)} on ${first.dealId}.`, first.dealId);
-    } catch { /* the log is still readable without this */ }
-  }
-
-  async function boot() {
-    drawStars();
-    ctx = await (await fetch("/api/context")).json();
-    $("sign").textContent = ctx.building ?? "";
-    if (ctx.live) {
-      const flats = await (await fetch("/api/flats")).json();
-      // Only flats whose agent actually runs here can be hosted from, and only
-      // claimed ones can be proven. Say which, rather than failing at sign-in.
-      $("f-flat").replaceChildren(...flats.filter((f) => f.hosted).map((f) => {
-        const o = el("option", null, `Flat ${f.label}${f.owner ? "" : " — unclaimed"}`);
-        o.value = f.name;
-        o.disabled = !f.owner;
-        return o;
-      }));
-      knownFlats = flats;
-      // Tonight. A party you are organising is almost always the one a few
-      // hours away, and a date silently set to tomorrow is how a window lands
-      // on a neighbour's blocked date without anybody choosing that.
-      $("f-date").value = localDate(new Date());
-      // A refusal names one flat. The moment you pick a different one it is
-      // describing something that is no longer on screen.
-      $("f-flat").addEventListener("change", () => {
-        if ($("said").classList.contains("bad")) say(session ? "" : "Connect the wallet that owns your flat first.");
-      });
-      $("organise").hidden = false;
-      $("organise").dataset["locked"] = "1";
-      $("connect").hidden = false;
-      $("connect").addEventListener("click", () => { void connect(); });
-      $("organise").addEventListener("submit", (e) => { void ask(e); });
-      setInterval(() => { void checkHolds(); }, 3000);
-    }
-    $("addr").replaceChildren();
-    if (ctx.topicId) $("addr").append(link(hashscan("topic", ctx.topicId), `topic ${ctx.topicId}`));
-    const deals = (await (await fetch("/api/deals")).json()).filter((x) => x.messages > 4);
-    if (!deals.length) {
-      $("caption").replaceChildren(el("span", null, ctx.live
-        ? "The building is quiet tonight. Ask for a night and watch the agents answer."
-        : "The building is quiet tonight."));
-      return;
-    }
-    $("pick").replaceChildren(...deals.map((x, i) => {
-      const o = el("option", null, `${i === 0 ? "latest — " : ""}Flat ${flat(x.host)}, ${x.status}`);
-      o.value = x.dealId;
-      return o;
-    }));
-    $("pick").addEventListener("change", () => load($("pick").value));
-    await load(deals[0].dealId);
-
-    let seen = false;
-    try { seen = localStorage.getItem("hush.seen") === "1"; } catch { seen = false; }
-    if (!seen) $("intro").hidden = false;
-  }
-  const dismiss = (then) => {
-    $("intro").hidden = true;
-    try { localStorage.setItem("hush.seen", "1"); } catch { /* private mode */ }
-    if (then) player.restart();
-  };
-  $("introskip").addEventListener("click", () => dismiss(false));
-  $("introplay").addEventListener("click", () => dismiss(true));
-
-  // The hero's two buttons are shortcuts to things already on the page, not a
-  // second way of doing them: "ask" lands you in the real form (and opens the
-  // wallet, because that is the first thing it would tell you to do anyway),
-  // "watch" replays the night that is already loaded.
-  $("herogo").addEventListener("click", () => {
-    dismiss(false);
-    const form = $("organise");
-    if (form.hidden) { $("scene").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-    form.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (!session) void connect(); else $("f-date").focus();
-  });
-  $("herowatch").addEventListener("click", () => {
-    dismiss(false);
-    $("scene").scrollIntoView({ behavior: "smooth", block: "center" });
-    player.restart();
-  });
-
-  boot().catch((err) => {
-    console.error(err);
-    $("caption").replaceChildren(el("span", null, "Couldn't reach the building's log. Is `pnpm web` still running?"));
-  });
-
-  // Follow a deal that is still happening, without disturbing a replay.
-  setInterval(async () => {
-    if (!state || state.deal?.status === "settled") return;
-    try { await load(state.deal?.deal_id ?? "", true); } catch { /* keep what we have */ }
-  }, 4000);
-</script>
+<script type="module" src="/app.js"></script>
+</body>
 </html>

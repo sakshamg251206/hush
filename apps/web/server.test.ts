@@ -338,3 +338,31 @@ describe("the public read path", () => {
     expect(r.status).toBe(403);
   });
 });
+
+describe("the app's own files and session endpoints", () => {
+  it("serves exactly the listed assets, and nothing else from the directory", async () => {
+    const { port } = serve();
+    const h = { host: `localhost:${port}` };
+    const css = await send(port, { method: "GET", path: "/app.css", headers: h });
+    const js = await send(port, { method: "GET", path: "/app.js", headers: h });
+    expect(css.status).toBe(200);
+    expect(js.status).toBe(200);
+    for (const path of ["/server.ts", "/server.test.ts", "/../../.env", "/app.css/../server.ts"]) {
+      const r = await send(port, { method: "GET", path, headers: h });
+      expect(r.status, path).toBe(404);
+    }
+  });
+
+  it("answers /api/me with 401 when no wallet has signed in", async () => {
+    const { port } = serve();
+    const r = await send(port, { method: "GET", path: "/api/me", headers: { host: `localhost:${port}`, authorization: "Bearer nope" } });
+    expect(r.status).toBe(401);
+  });
+
+  it("refuses a cross-site sign-out like every other POST", async () => {
+    const { port } = serve();
+    const r = await send(port, { path: "/api/signout", headers: { host: "evil.example" }, body: "{}" });
+    expect(r.status).toBe(403);
+    expect(r.body).toContain("cross-origin");
+  });
+});
