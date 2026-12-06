@@ -13,6 +13,7 @@
     "setup:hedera": "tsx scripts/setup-hedera.ts",
     "setup:ens": "tsx scripts/setup-ens.ts",
     "claim": "tsx scripts/claim-flat.ts",
+    "set-record": "tsx scripts/set-record.ts",
     "setup:uniswap": "tsx scripts/setup-uniswap.ts",
     "smoke:bus": "tsx scripts/bus-smoke.ts",
     "smoke:brain": "tsx scripts/brain-smoke.ts",
