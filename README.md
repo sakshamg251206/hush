@@ -25,6 +25,10 @@ pnpm agentd     # local: http://localhost:4600
 pnpm share      # same thing, plus one HTTPS URL you can open on a phone
 ```
 
+For a link that outlives your laptop, see **[docs/DEPLOY.md](docs/DEPLOY.md)** —
+it is a container deploy, and it means a third party holds about nineteen testnet
+keys, which that document is blunt about.
+
 `pnpm share` exists for showing it on two devices at once. It opens a Cloudflare quick tunnel, then
 starts the daemon with that tunnel's hostname in its CSRF allowlist — in that order, because the
 hostname is random and the daemon needs it at boot. The keys never move: the socket stays on
