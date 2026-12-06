@@ -50,8 +50,10 @@ In `config/flats/302.json` set `"cap": 150000000`. Leave `budget` at `300000000`
 **3. One daemon, and know its port.**
 
 ```bash
-pgrep -fl "scripts/agentd"   # MUST be empty — two daemons both answer, and nothing throws
-pkill -f "scripts/agentd"     # if it is not
+pgrep -fl "scripts/(agentd|share)"   # MUST be empty — two daemons both answer, and nothing throws
+pkill -f "scripts/(agentd|share)"    # if it is not
+# plain `pnpm agentd`, not `pnpm share`: one device needs no tunnel, and a tunnel
+# moves the port and puts a `?k=` token in front of the meter.
 pnpm check-env                # the brain must say it "answered a real completion"
 pnpm claim --list             # 302 must show YOUR MetaMask wallet
 pnpm agentd                   # :4600 — wait for "watching hush-skyline.eth"
@@ -62,7 +64,8 @@ pnpm agentd                   # :4600 — wait for "watching hush-skyline.eth"
 1. `localhost:4600`
 2. `https://sepolia.app.ens.domains/201.hush-skyline.eth`
 3. `https://hashscan.io/testnet/topic/0.0.11733955`
-4. `localhost:4600/meter` — **on your phone**, selected to flat **201**
+4. `localhost:4600/meter` — **a second tab on this laptop**, selected to flat **201**.
+   `getUserMedia` trusts `localhost`, so the microphone works with no HTTPS and no token.
 5. the schedule on HashScan — paste the id the daemon prints
 6. the Etherscan tx — paste the swap hash the daemon prints
 7. `https://sakshamg251206.github.io/hush/` — hard-reload it first
@@ -70,7 +73,7 @@ pnpm agentd                   # :4600 — wait for "watching hush-skyline.eth"
 
 **5. Say the disclosure once, early, in one breath** — eight seconds that buy the rest of
 the video: *the five residents are seeded demo personas, the noise is a real microphone
-but a phone mic is relative not certified, and the cross-chain hop goes through our own
+but a laptop mic is relative not certified, and the cross-chain hop goes through our own
 treasury rather than a bridge.*
 
 ---
@@ -167,7 +170,7 @@ HTS escrow plus a long-term scheduled transaction.
 ---
 
 > ### ✂ CUT HERE
-> Stop recording. Phone → tab 4, flat **201**, press start, stay silent through the
+> Stop recording. Tab 4, flat **201**, press start, stay silent through the
 > ten-second calibration, then make real noise for **two minutes or more**, past the
 > agreed end. Three consecutive 30-second windows over 85 dB is a violation. Wait for the
 > daemon to print the replacement schedule, the swap hash and `SETTLED` — roughly five
@@ -180,7 +183,7 @@ HTS escrow plus a long-term scheduled transaction.
 
 Tab 4 → terminal.
 
-> "The party ran. My phone posted signed thirty-second windows to the same topic — a real
+> "The party ran. The laptop posted signed thirty-second windows to the same topic — a real
 > microphone, the same pipeline. The ceiling was 85 decibels. It went well past it, and
 > past the agreed end."
 
@@ -254,7 +257,7 @@ trusts everything else; re-shooting a failure out is how entries get pulled.
 | Quotes come in twice | Two daemons. `pkill -f "scripts/agentd"`, start one. |
 | No approval card | Pre-flight step 2 was skipped, or the daemon was not restarted after it. |
 | No violation | Needs 3 consecutive windows over 85 dB from 201. Louder, longer, closer. |
-| Phone mic refused | `getUserMedia` needs HTTPS or localhost. Use `pnpm share` and its `/meter?k=…` link. |
+| Mic refused | Grant it in the site permissions for `localhost:4600` and reload. If it still refuses, switch the meter to the simulate slider — the violation rule cannot tell the two apart. |
 | Uniswap leg absent | Pre-flight step 1 was skipped, so 201 is still paid in hUSDC. |
 
 ## Never say
@@ -266,5 +269,5 @@ amount. Say what it does.
 
 - Unlisted YouTube. Check it has finished processing well before **22:30 IST**.
 - Title: `HUSH — neighbours' agents negotiate noise (ETHGlobal Agentic Markets)`
-- Description: the repo, **the GitHub Pages link**, the topic, the token. Never the tunnel
-  URL and never a `?k=` meter link.
+- Description: the repo, **the GitHub Pages link**, the topic, the token. Never a
+  `trycloudflare.com` URL and never a `?k=` meter link — both die with the laptop.
