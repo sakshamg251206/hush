@@ -33,11 +33,32 @@ one; a judge who spots that has stopped listening.
 ## Before you hit record
 
 ```bash
-lsof -ti:4600            # must be empty, or agentd dies with EADDRINUSE after a full boot
-pnpm check-env           # must print a brain that "answered a real completion"
-pnpm claim --list        # every flat must show an owner, or you cannot sign in
-pnpm agentd              # :4600 — wait for "watching hush-skyline.eth"
+pgrep -fl "scripts/agentd"   # MUST be empty. See the warning below — this is the one that bites.
+pnpm check-env               # must print a brain that "answered a real completion"
+pnpm claim --list            # every flat must show an owner, or you cannot sign in
+pnpm agentd                  # :4600 by default — wait for "watching hush-skyline.eth"
 ```
+
+> **Two daemons on one topic is the failure that ruins a take, and it does not look like an error.**
+> `pnpm agentd` defaults to **:4600**, but `PORT=4601 pnpm agentd` is how it has usually been run
+> during testing, so `lsof -ti:4600` comes back empty and a *second* daemon boots happily beside the
+> first. Both sets of five agents then see your REQUEST on the shared HCS topic and both answer it.
+> On camera that reads as every flat quoting twice, counters landing against stale rounds, and the
+> host's budget guardrail tripping on a bill that is double what the page shows. Nothing throws, so
+> you will not know why until you are watching the recording.
+>
+> So: check for the **process**, not the port, and if one is running either record against that one
+> (note which port it is actually on, and open that URL — not whatever this file says) or kill it:
+>
+> ```bash
+> pgrep -fl "scripts/agentd"              # anything here is a live set of five agents
+> lsof -ti:4600 -ti:4601                  # whichever it answers on is the URL you must open
+> pkill -f "scripts/agentd"               # then start exactly one
+> ```
+>
+> Confirm you have exactly one and know its port before you open a tab:
+> `curl -s localhost:<port>/api/context` must print the building, `"live":true`, and all five
+> signable flats.
 
 **Timing is not optional.** A window must land inside a flat's published quiet hours to cost
 anything; outside them every agent correctly quotes zero and there is nothing to escrow, violate or
@@ -46,9 +67,28 @@ so it is the one that drives Uniswap), or **after 01:15** for the biggest bill �
 charge. `docs/RUNBOOK.md` has the per-flat table.
 
 **The rate limit will bite you.** One REQUEST per flat per hour, counted off the topic — rehearsing
-burns it. Rotate the host flat between takes: 302, then 502, then 201 — never 402, which is the flat
-that must *charge* for the Uniswap leg to fire. Whichever you host from, `pnpm claim --list` must
-already show your wallet as its owner.
+burns it. Rotate the host flat between takes, never using 402, which is the flat that must *charge*
+for the Uniswap leg to fire.
+
+> **Do this before you record, not after a failed take.** As of 6 Dec 12:50, `pnpm claim --list`
+> says **302 is the only flat your MetaMask wallet owns** (`0x7cAe23d8…9Eac`). The other four —
+> 402, 301, 502, 201 — are owned by `0xb963ab81…186c`, the building-owner key that lives in `.env`.
+> If that key is not also an account in your MetaMask, then **302 is the only flat you can sign in
+> as on camera**, and the moment a take burns 302's one-per-hour you are blocked for an hour with
+> nothing to record.
+>
+> Two ways out, both cheap, both before you hit record:
+>
+> ```bash
+> pnpm claim 502 0x7cAe23d86854BdA1B5fc6d12601d967DEB4B9Eac   # a spare host for take two
+> pnpm claim 201 0x7cAe23d86854BdA1B5fc6d12601d967DEB4B9Eac   # and take three
+> pnpm claim --list                                            # confirm before trusting it
+> ```
+>
+> or import `0xb963ab81…186c` into MetaMask so you can sign as the other four. The first is safer:
+> it is a text record on a name and it is reversible, and it does not put the building-owner key in
+> a browser. Either way, **verify with `pnpm claim --list` before recording** — the one thing you
+> cannot fix at 22:00 is a sign-in that refuses you.
 
 **You no longer pick the flat by hand.** Connecting the wallet looks up which flat ENS says it owns
 and switches the form to it; if it owns none, it says so and names the `pnpm claim` command. The
@@ -57,10 +97,10 @@ on tomorrow's date, which is how a window landed on a neighbour's blocked date.
 
 Open these tabs in this order so you never type a URL on camera:
 
-1. `localhost:4600`
+1. `localhost:<port>` — the port the one running daemon actually answers on, per the check above
 2. `https://sepolia.app.ens.domains/402.hush-skyline.eth`
 3. `https://hashscan.io/testnet/topic/0.0.11733955`
-4. `localhost:4600/meter`
+4. `localhost:<port>/meter`
 5. the schedule page — paste the id the daemon prints
 6. the Etherscan tx — paste the swap hash the daemon prints
 7. **`https://sakshamg251206.github.io/hush/`** — the public page, for the 3:25 beat. Open it fresh
