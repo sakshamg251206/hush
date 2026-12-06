@@ -793,3 +793,55 @@ The deal was allowed to settle rather than stranding its payout — it executed 
 and paid 402 through a second live Uniswap swap, [`0xb28ac711…`](https://sepolia.etherscan.io/tx/0xb28ac711feae0514a1707f4470d531999dc435c2f9e99550d7624deca588a410).
 It is an exhibit, not evidence: do not cite it as a clean negotiation, because a flat that was paid
 had declined.
+
+---
+
+## §9f — The agents were doing arithmetic, and getting it wrong
+
+**6 Dec, 05:35 IST.** A browser-driven night, `hush-1796514809550`: Flat 302 asked for
+23:05–23:55 IST on Sunday 6 Dec, 75 dB, budget 400. Four neighbours answered and three of them
+were wrong:
+
+| flat | minutes of that night inside **its own** published quiet hours | it quoted |
+|---|---|---|
+| 402 | **50** — and 12-07, the date it blocks, is not in the window | **DECLINE, "unavailable on this date"** |
+| 502 | **0** | **1,200 hUSDC** |
+| 201 | **0** | **100 hUSDC** |
+| 301 | 0 | 0 ✓ |
+
+Total 1,300 against a 300 budget, so the host refused and the deal sat open forever.
+
+Every one of those numbers was already computed, correctly, inside `priceRequest` — `quietMinutes`,
+`datesSpanned`, `effectiveFloor` — and used **only to validate the model's answer**, never to inform
+it. The model was handed UTC instants, the quiet-hour strings and the `dnd` list and asked to do the
+timezone conversion, the overlap and the date-set membership itself. It is bad at all three. The
+request was `2026-12-06T17:35:00Z`; 402 converted that into a blocked date it is not.
+
+The prompt also taught the wrong order of magnitude: *"`floor: 150000` means 0.15 hUSDC per hour"*,
+while every live floor is `150000000`. Nothing anchored what a correct answer looks like, so 502 —
+with **zero** costly minutes — invented 1,200.
+
+**The fix is to hand over the arithmetic, not to clamp the output.** `priceRequest` now passes a
+`facts` block: the window in the building's own local time, the local dates it spans,
+`onBlockedDate`, `minutesInsideYourQuietHours`, the least it may quote, and `referencePrice` — the
+§5.1 formula's own answer, as an anchor to adjust rather than a number to re-derive. The model's job
+is judgement; the arithmetic was never its job.
+
+One rule was added with it: **a neighbour may only DECLINE on a date its owner blocked.** Every flat
+has a price — that is the whole claim — and `floor` and `hush.dnd` are the published ways to say "not
+below this" and "not at any price". A refusal off a blocked date says nothing a neighbour can act on,
+and it is how private owner context comes back as a veto. It is rejected, retried once, then the
+§5.1 price stands.
+
+Re-run live at 05:46 on the same code, `hush-1796516167092`, host 502, 06:22–06:30 IST:
+201 quoted 0 *because the night is outside its hours and it said so*, 301 5, 302 60, 402 150 — its
+published floor. Total 215 under a 300 budget, escrow `0.0.11753921` funded with 322.5 including the
+bond, schedule `0.0.11753922` created.
+
+### And a host that gives up now says so
+
+All three ways a host can fail to commit — over budget, over budget even after countering, and a
+model CANCEL — returned a `note`, which is a line in one process's stdout and nowhere else. The
+neighbours that quoted were left waiting for an answer that would never come and the page sat on
+"a deal is happening now" forever. Each now publishes a `DECLINE` to every flat that answered, and
+`DECLINE` joined `ACCEPT`/`COUNTER` in the daemon's one-reply-per-deal claim so it is said once.
