@@ -19,8 +19,8 @@ Nothing is simulated for the camera and nothing has to go right during the take.
 
 ## Pacing
 
-**703 words of narration in a 5:00 run.** At 150 words a minute that is 4:41 of speech
-and 19 seconds of silence; at a brisker 160 it is 4:24 and 36. The silences are where the
+**720 words of narration in a 5:00 run.** At 150 words a minute that is 4:48 of speech
+and 12 seconds of silence; at a brisker 160 it is 4:30 and 30. The silences are where the
 building animates, and they are load-bearing — read this once against a stopwatch before
 you record. If you reach the escrow beat past 2:30 you are talking too long and will lose
 the Uniswap beat at the end. That is the one to protect.
