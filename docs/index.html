@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<title>HUSH — live proof, resolved in your browser</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%230b0d1a%27/%3E%3Crect x=%277%27 y=%278%27 width=%277%27 height=%277%27 fill=%27%23ffb547%27/%3E%3Crect x=%2718%27 y=%278%27 width=%277%27 height=%277%27 fill=%27%23262b52%27/%3E%3Crect x=%277%27 y=%2718%27 width=%277%27 height=%277%27 fill=%27%23262b52%27/%3E%3Crect x=%2718%27 y=%2718%27 width=%277%27 height=%277%27 fill=%27%237c93ff%27/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="HUSH gives every flat an agent that prices its own peace and quiet, negotiates, escrows, measures and settles. This page resolves it all live from ENS and Hedera in your own browser." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --night: #0b0d1a; --night-2: #141833; --line: #262b52; --edge: #5a649c;
+    --window: #ffb547; --quiet: #7c93ff; --noise: #ff5c7a; --money: #3ddc97;
+    --text: #edefff; --muted: #8b90b8;
+    --serif: "Instrument Serif", ui-serif, Georgia, serif;
+    --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    background: radial-gradient(60% 40% at 78% -8%, rgba(124,147,255,0.16) 0%, transparent 70%), var(--night);
+    color: var(--text); font: 15px/1.6 var(--sans); font-variant-numeric: tabular-nums;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: 0.035; z-index: 0;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence baseFrequency='0.9' numOctaves='3'/></filter><rect width='120' height='120' filter='url(%23n)'/></svg>");
+  }
+  a { color: var(--window); text-underline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--window); outline-offset: 3px; border-radius: 4px; }
+  .mono { font-family: var(--mono); }
+  .wrap { position: relative; z-index: 2; max-width: 1080px; margin: 0 auto; padding: 0 1.5rem 5rem; }
+
+  header.bar { position: relative; z-index: 3; display: flex; align-items: baseline; gap: 1.1rem;
+    flex-wrap: wrap; padding: 1.1rem 1.5rem; border-bottom: 1px solid var(--line);
+    max-width: 1080px; margin: 0 auto; }
+  .wordmark { font: 400 2rem/1 var(--serif); letter-spacing: 0.02em; }
+  .bar .grow { flex: 1; }
+  .bar a { font-size: 0.86rem; color: var(--muted); text-decoration: none; }
+  .bar a:hover { color: var(--text); text-decoration: underline; }
+
+  .hero { padding: 3rem 0 2.2rem; }
+  .hero h1 { font: 400 clamp(1.9rem, 4.4vw, 3rem)/1.12 var(--serif); margin: 0 0 1rem; max-width: 24ch; }
+  .hero h1 em { font-style: italic; color: var(--window); }
+  .hero p { max-width: 62ch; color: var(--muted); font-size: 1.04rem; margin: 0 0 0.8rem; }
+  .hero p strong { color: var(--text); font-weight: 500; }
+
+  .badge { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.78rem;
+    font-family: var(--mono); padding: 0.28rem 0.6rem; border-radius: 999px;
+    border: 1px solid var(--edge); color: var(--muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .badge.live .dot { background: var(--money); box-shadow: 0 0 8px var(--money); animation: pulse 2s infinite; }
+  .badge.live { color: var(--money); border-color: rgba(61,220,151,0.4); }
+  .badge.bad { color: var(--noise); border-color: rgba(255,92,122,0.45); }
+  .badge.bad .dot { background: var(--noise); }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: 0.35 } }
+
+  section { margin-top: 3.2rem; }
+  h2 { font: 400 1.6rem/1.2 var(--serif); margin: 0 0 0.4rem; }
+  h2 .n { font-family: var(--mono); font-size: 0.78rem; color: var(--window); margin-right: 0.6rem;
+    vertical-align: 0.35rem; letter-spacing: 0.08em; }
+  .lede { color: var(--muted); max-width: 70ch; margin: 0 0 1.4rem; font-size: 0.95rem; }
+
+  .panel { background: linear-gradient(180deg, rgba(20,24,51,0.9), rgba(20,24,51,0.55));
+    border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.2rem; }
+  .grid { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); }
+
+  .flat h3 { margin: 0 0 0.1rem; font: 500 1rem/1.3 var(--sans); }
+  .flat .addr { font-family: var(--mono); font-size: 0.72rem; color: var(--muted);
+    word-break: break-all; margin-bottom: 0.7rem; }
+  .rec { display: flex; justify-content: space-between; gap: 0.7rem; padding: 0.3rem 0;
+    border-top: 1px solid rgba(38,43,82,0.7); font-size: 0.84rem; }
+  .rec:first-of-type { border-top: 0; }
+  .rec dt { color: var(--muted); font-family: var(--mono); font-size: 0.76rem; white-space: nowrap; }
+  .rec dd { margin: 0; text-align: right; }
+  dl { margin: 0; }
+  .tag { font-family: var(--mono); font-size: 0.72rem; padding: 0.1rem 0.4rem; border-radius: 5px;
+    background: rgba(124,147,255,0.14); color: var(--quiet); }
+  .tag.eth { background: rgba(255,181,71,0.15); color: var(--window); }
+
+  .src { margin-top: 1rem; font-family: var(--mono); font-size: 0.74rem; color: var(--muted); line-height: 1.8; }
+  .src b { color: var(--text); font-weight: 500; }
+
+  .deal { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 0.8rem;
+    background: rgba(20,24,51,0.55); overflow: hidden; }
+  .deal > summary { cursor: pointer; padding: 0.85rem 1.1rem; display: flex; gap: 0.8rem;
+    align-items: center; flex-wrap: wrap; list-style: none; }
+  .deal > summary::-webkit-details-marker { display: none; }
+  .deal > summary:hover { background: rgba(124,147,255,0.06); }
+  .deal .id { font-family: var(--mono); font-size: 0.8rem; color: var(--text); }
+  .deal .meta { font-size: 0.8rem; color: var(--muted); }
+  .deal .grow { flex: 1; }
+  .msgs { padding: 0 1.1rem 1rem; }
+  .msg { display: grid; grid-template-columns: 7.4rem 1fr auto; gap: 0.7rem; align-items: start;
+    padding: 0.5rem 0; border-top: 1px solid rgba(38,43,82,0.8); font-size: 0.86rem; }
+  .mt { font-family: var(--mono); font-size: 0.73rem; letter-spacing: 0.04em; padding: 0.15rem 0.4rem;
+    border-radius: 5px; text-align: center; align-self: start; }
+  .mt.REQUEST { background: rgba(255,181,71,0.16); color: var(--window) }
+  .mt.QUOTE, .mt.COUNTER { background: rgba(124,147,255,0.16); color: var(--quiet) }
+  .mt.ACCEPT, .mt.ESCROWED, .mt.SETTLED { background: rgba(61,220,151,0.14); color: var(--money) }
+  .mt.DECLINE, .mt.VIOLATION { background: rgba(255,92,122,0.14); color: var(--noise) }
+  .mt.READING, .mt.GUARDRAIL { background: rgba(139,144,184,0.16); color: var(--muted) }
+  .who { color: var(--muted); font-family: var(--mono); font-size: 0.75rem; }
+  .ok { color: var(--money); font-family: var(--mono); font-size: 0.72rem; white-space: nowrap; }
+  .no { color: var(--noise); font-family: var(--mono); font-size: 0.72rem; white-space: nowrap; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+  th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 0.76rem; font-family: var(--mono); }
+  td.num { text-align: right; font-family: var(--mono); }
+
+  .note { border-left: 2px solid var(--edge); padding: 0.2rem 0 0.2rem 1rem; color: var(--muted);
+    font-size: 0.9rem; max-width: 72ch; }
+  .note b { color: var(--text); font-weight: 500; }
+  footer { margin-top: 4rem; padding-top: 1.6rem; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 0.87rem; }
+  footer ul { padding-left: 1.1rem; max-width: 74ch; }
+  footer li { margin-bottom: 0.45rem; }
+  .skel { color: var(--muted); font-family: var(--mono); font-size: 0.84rem; padding: 1rem 0; }
+</style>
+
+<header class="bar">
+  <span class="wordmark">HUSH</span>
+  <span class="grow"></span>
+  <a href="https://github.com/sakshamg251206/hush">repo</a>
+  <a href="https://hashscan.io/testnet/topic/0.0.11733955" rel="noreferrer">HCS topic</a>
+  <a href="https://sepolia.app.ens.domains/hush-skyline.eth" rel="noreferrer">ENS</a>
+  <a href="https://hashscan.io/testnet/token/0.0.11733952" rel="noreferrer">hUSDC</a>
+</header>
+
+<div class="wrap">
+  <div class="hero">
+    <h1>Coase showed neighbours could settle noise by paying each other. <em>Nobody does it, because asking is awkward.</em></h1>
+    <p>HUSH gives every flat an agent that prices its own peace and quiet, negotiates with the
+      neighbours' agents, escrows the money, measures the noise and settles — automatically.</p>
+    <p><strong>This page has no server and holds no data.</strong> Everything below is fetched when you
+      load it: the flats' preferences are resolved live from ENS on Sepolia, the negotiation history is
+      read live from the Hedera Consensus Service, and every signature is verified in your own browser.
+      Reload it and you are reading the chain again, not a cache of ours.</p>
+    <p id="status"><span class="badge"><span class="dot"></span> connecting…</span></p>
+  </div>
+
+  <section>
+    <h2><span class="n">01</span>The building, resolved live from ENS</h2>
+    <p class="lede">An agent has no neighbour list. It reads <span class="mono">hush.flats</span> off the
+      building name, resolves each flat, and that is the only way it learns who exists — so this is not a
+      display of HUSH's data, it <em>is</em> HUSH's data. Delete the record and the building goes dark.</p>
+    <div id="building" class="skel">resolving hush-skyline.eth …</div>
+    <div id="flats" class="grid" style="margin-top:0.9rem"></div>
+    <div id="ensSrc" class="src"></div>
+  </section>
+
+  <section>
+    <h2><span class="n">02</span>Every message, verified in your browser</h2>
+    <p class="lede">The agents' only channel is one public Hedera topic with no submit key — anybody can
+      post to it, so a reader cannot trust what it finds there. Each message carries an EIP-191 signature
+      over its canonical JSON. For each one, this page recovers the signer and checks it against the
+      <span class="mono">hush.agent</span> record resolved from ENS for the name that claims to have sent
+      it. A flat cannot quote on its neighbour's behalf, and we cannot forge this page's contents.</p>
+    <div id="deals" class="skel">reading topic 0.0.11733955 from the mirror node …</div>
+  </section>
+
+  <section>
+    <h2><span class="n">03</span>Where the money actually went</h2>
+    <p class="lede">Settlement is a long-term scheduled transaction (HIP-423) that executes at expiry with
+      nobody online. A neighbour whose <span class="mono">hush.payout</span> record asks for a Sepolia
+      token is paid through a Uniswap v4 swap instead of in hUSDC on Hedera. Every row links to the
+      explorer.</p>
+    <div id="payouts" class="skel">waiting on the topic …</div>
+  </section>
+
+  <section>
+    <h2><span class="n">04</span>What we are not claiming</h2>
+    <div class="note" style="margin-bottom:1rem">
+      <b>Signatures, not timestamps.</b> A live agent also rejects a message whose timestamp is more than
+      five minutes from the consensus time that carried it, which is what stops an old valid message being
+      replayed at it. This page is replaying history on purpose, so it checks the signature and the
+      sender binding and does not check freshness. That is a weaker check than the daemon's, and saying
+      so is the point.
+    </div>
+  </section>
+
+  <footer>
+    <p>Honest limits, the same ones the README states:</p>
+    <ul>
+      <li>Phone-mic readings are <b>relative, not certified</b>, and can be gamed by making noise next to
+        your own phone. Mitigated by several meters, baseline calibration, signed readings and a public
+        log — not solved. Hardware attestation would solve it; we do not have it.</li>
+      <li>Escrow is a <b>2-of-3 threshold key</b> (host, HUSH settlement, building admin), not a trustless
+        contract.</li>
+      <li>The cross-chain payout leg goes through the <b>HUSH treasury</b>, not a bridge. Both legs are
+        logged on HCS against the same <span class="mono">dealId</span>.</li>
+      <li>hUSDC is <b>our own faucet token</b>, so its Uniswap pool price (1 ETH = 1,000,000 hUSDC) is
+        arbitrary. It exists to keep a test pool deep enough to fill a demo payout inside 1% slippage.</li>
+      <li>All flats share <b>one ENS resolver</b>, because a name has exactly one and flats are wildcard
+        records under the building. Each agent's grant is narrowed to
+        <span class="mono">setText(…, "hush.rep")</span>, so an agent can write another flat's reputation
+        but cannot touch any price, quiet hour, payout address or agent key. Closing it means tokenised
+        subnames.</li>
+      <li>Testnets only — Hedera testnet and Ethereum Sepolia. No mainnet keys exist.</li>
+    </ul>
+    <p style="margin-top:1.4rem">Built solo for ETHGlobal Agentic Markets, 3–10 December 2026.
+      <a href="https://github.com/sakshamg251206/hush">Source</a>.</p>
+  </footer>
+</div>
+
+<script type="module">
+import { createPublicClient, http, getAddress, recoverMessageAddress } from "https://esm.sh/viem@2.21.55";
+import { sepolia } from "https://esm.sh/viem@2.21.55/chains";
+import { getEnsText } from "https://esm.sh/viem@2.21.55/ens";
+
+// ── the only three constants on this page, all of them public ──────────────
+const BUILDING = "hush-skyline.eth";
+const UNIVERSAL_RESOLVER = "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe"; // ENSv2, Sepolia
+const RPC = "https://ethereum-sepolia-rpc.publicnode.com";
+const MIRROR = "https://testnet.mirrornode.hedera.com";
+const FLAT_KEYS = ["hush.agent","hush.hedera","hush.quiet","hush.floor","hush.ceiling",
+                   "hush.dnd","hush.payout","hush.endpoint","hush.rep","hush.owner"];
+const MINOR = 1e6; // hUSDC has 6 decimals
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+  ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const short = (a) => (a && a.length > 12 ? a.slice(0, 6) + "…" + a.slice(-4) : a || "—");
+const usdc = (n) => (n / MINOR).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const badge = (cls, text) => `<span class="badge ${cls}"><span class="dot"></span> ${esc(text)}</span>`;
+
+/** Deterministic JSON — must match packages/protocol/src/sign.ts byte for byte. */
+function canonical(v) {
+  if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  return `{${Object.entries(v).filter(([, x]) => x !== undefined).sort(([a],[b]) => (a < b ? -1 : 1))
+    .map(([k, x]) => `${JSON.stringify(k)}:${canonical(x)}`).join(",")}}`;
+}
+
+const client = createPublicClient({ chain: sepolia, transport: http(RPC), batch: { multicall: { wait: 16 } } });
+const text = (name, key) => getEnsText(client, { name, key, universalResolverAddress: UNIVERSAL_RESOLVER })
+  .catch(() => null);
+
+const j = (s) => { try { return JSON.parse(s); } catch { return null; } };
+
+// ── 01 · ENS ───────────────────────────────────────────────────────────────
+async function loadEns() {
+  const [flatsRec, rules, topic] = await Promise.all([
+    text(BUILDING, "hush.flats"), text(BUILDING, "hush.rules"), text(BUILDING, "hush.topic"),
+  ]);
+  if (!flatsRec) throw new Error("hush.flats did not resolve");
+  const labels = flatsRec.split(",").map((s) => s.trim()).filter(Boolean);
+  const r = j(rules) || {};
+
+  $("building").className = "panel";
+  $("building").innerHTML = `
+    <div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:baseline">
+      <div style="font:400 1.3rem/1.2 var(--serif)">${esc(BUILDING)}</div>
+      <span class="grow" style="flex:1"></span>
+      <a class="mono" style="font-size:0.78rem" rel="noreferrer"
+         href="https://sepolia.app.ens.domains/${esc(BUILDING)}">view on the ENS app ↗</a>
+    </div>
+    <dl style="margin-top:0.7rem">
+      <div class="rec"><dt>hush.flats</dt><dd class="mono">${esc(flatsRec)}</dd></div>
+      <div class="rec"><dt>hush.topic</dt><dd><a class="mono" rel="noreferrer"
+        href="https://hashscan.io/testnet/topic/${esc(topic || "")}">${esc(topic || "—")} ↗</a></dd></div>
+      <div class="rec"><dt>hush.rules</dt><dd class="mono">max ${esc(r.maxDb ?? "?")} dB${
+        r.curfew ? ` · curfew ${esc(r.curfew)}` : ""}${r.tz ? ` · ${esc(r.tz)}` : ""}</dd></div>
+    </dl>`;
+
+  const flats = await Promise.all(labels.map(async (label) => {
+    const name = `${label}.${BUILDING}`;
+    const vals = await Promise.all(FLAT_KEYS.map((k) => text(name, k)));
+    const rec = {}; FLAT_KEYS.forEach((k, i) => { if (vals[i]) rec[k] = vals[i]; });
+    return { label, name, rec };
+  }));
+
+  $("flats").innerHTML = flats.map(({ label, name, rec }) => {
+    const pay = j(rec["hush.payout"]) || {};
+    const rep = j(rec["hush.rep"]) || {};
+    const q = j(rec["hush.quiet"]) || {};
+    const dnd = j(rec["hush.dnd"]) || [];
+    const onSepolia = pay.chain === "sepolia";
+    return `<div class="panel flat">
+      <h3>${esc(label)} <span style="color:var(--muted);font-weight:400">· ${esc(BUILDING)}</span></h3>
+      <div class="addr">agent ${esc(rec["hush.agent"] || "—")}</div>
+      <dl>
+        <div class="rec"><dt>floor / ceiling</dt><dd>${esc(rec["hush.floor"] ?? "—")} – ${
+          esc(rec["hush.ceiling"] ?? "—")} <span style="color:var(--muted)">USDC/h</span></dd></div>
+        <div class="rec"><dt>quiet hours</dt><dd class="mono" style="font-size:0.78rem">${
+          esc(q.weekday || "—")} <span style="color:var(--muted)">wk</span> · ${
+          esc(q.weekend || "—")} <span style="color:var(--muted)">we</span></dd></div>
+        <div class="rec"><dt>payout</dt><dd><span class="tag ${onSepolia ? "eth" : ""}">${
+          esc(pay.token || "?")} on ${esc(pay.chain || "?")}</span></dd></div>
+        <div class="rec"><dt>do not disturb</dt><dd class="mono" style="font-size:0.78rem">${
+          dnd.length ? esc(dnd.join(", ")) : "—"}</dd></div>
+        <div class="rec"><dt>reputation</dt><dd>${esc(rep.kept ?? "?")}/${esc(rep.deals ?? "?")} kept${
+          rep.violations ? `, <span style="color:var(--noise)">${esc(rep.violations)} broken</span>` : ""}</dd></div>
+        <div class="rec"><dt>hedera</dt><dd class="mono" style="font-size:0.78rem">${
+          esc(rec["hush.hedera"] || "—")}</dd></div>
+        <div class="rec"><dt>owner wallet</dt><dd class="mono" style="font-size:0.78rem">${
+          short(rec["hush.owner"])}</dd></div>
+      </dl>
+    </div>`;
+  }).join("");
+
+  $("ensSrc").innerHTML = `
+    read just now, in this browser, with no key and no server of ours:<br>
+    · <b>${flats.length * FLAT_KEYS.length + 3}</b> ENS text records over ENSIP-10 wildcard resolution<br>
+    · UniversalResolver <b>${esc(UNIVERSAL_RESOLVER)}</b> (ENSv2, Sepolia)<br>
+    · RPC <b>${esc(RPC)}</b> — swap it for your own and you get the same answers`;
+
+  return { flats, topic: topic || "0.0.11733955" };
+}
+
+// ── 02 + 03 · HCS ──────────────────────────────────────────────────────────
+async function loadTopic(topic, agentByName) {
+  // The mirror node caps `limit` at 100 whatever you ask for, so walk its own
+  // `links.next` for a few pages. Newest first, then put them back in consensus order.
+  const PAGES = 4;
+  let next = `/api/v1/topics/${topic}/messages?order=desc&limit=100`;
+  const raw = [];
+  for (let p = 0; p < PAGES && next; p++) {
+    const res = await fetch(MIRROR + next);
+    if (!res.ok) throw new Error(`mirror node ${res.status}`);
+    const page = await res.json();
+    raw.push(...(page.messages || []));
+    next = page.links?.next || null;
+  }
+  raw.reverse();
+
+  const seen = new Set();
+  const msgs = [];
+  for (const m of raw) {
+    let parsed;
+    try { parsed = JSON.parse(new TextDecoder().decode(
+      Uint8Array.from(atob(m.message), (c) => c.charCodeAt(0)))); } catch { continue; }
+    if (!parsed || !parsed.type || !parsed.dealId) continue;
+    const { sig, ...unsigned } = parsed;
+    // de-duplicate on the signed content, never on the malleable signature
+    const key = canonical(unsigned);
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    let verdict = { ok: false, why: "no hush.agent record for this name" };
+    const expected = agentByName.get(parsed.from);
+    if (!sig) verdict = { ok: false, why: "unsigned" };
+    else if (expected) {
+      try {
+        const signer = await recoverMessageAddress({ message: key, signature: sig });
+        verdict = getAddress(signer) === getAddress(expected)
+          ? { ok: true, why: "signature matches hush.agent" }
+          : { ok: false, why: `signed by ${short(signer)}, ENS says ${short(expected)}` };
+      } catch { verdict = { ok: false, why: "signature unrecoverable" }; }
+    }
+    msgs.push({ ...parsed, seq: m.sequence_number, verdict });
+  }
+
+  // group into deals, newest first
+  const byDeal = new Map();
+  for (const m of msgs) {
+    if (!byDeal.has(m.dealId)) byDeal.set(m.dealId, []);
+    byDeal.get(m.dealId).push(m);
+  }
+  const deals = [...byDeal.entries()].sort((a, b) => b[1][0].seq - a[1][0].seq);
+
+  const line = (m) => {
+    const b = m.body || {};
+    switch (m.type) {
+      case "REQUEST": return `wants ${esc(b.kind)} ${esc((b.start||"").slice(11,16))}–${
+        esc((b.end||"").slice(11,16))} up to ${esc(b.maxDb)} dB${
+        b.budget ? `, budget ${usdc(b.budget)}` : ""}`;
+      case "QUOTE": return `asks <b>${usdc(b.price)}</b> hUSDC — “${esc(b.reason)}”${
+        b.conditions?.endBy ? ` <span style="color:var(--muted)">(end by ${esc(b.conditions.endBy.slice(11,16))})</span>` : ""}`;
+      case "COUNTER": return `offers ${b.price !== undefined ? `<b>${usdc(b.price)}</b> hUSDC` : "new terms"}${
+        b.end ? ` ending ${esc(b.end.slice(11,16))}` : ""}`;
+      case "ACCEPT": return `accepts at <b>${usdc(b.price)}</b> hUSDC`;
+      case "DECLINE": return `declines — “${esc(b.reason)}”`;
+      case "ESCROWED": return `escrowed <b>${usdc(b.amount)}</b> + ${usdc(b.bond)} bond in <a class="mono" rel="noreferrer" href="https://hashscan.io/testnet/account/${esc(b.escrowAccount)}">${esc(b.escrowAccount)}</a>, settling via schedule <a class="mono" rel="noreferrer" href="https://hashscan.io/testnet/schedule/${esc(b.scheduleId)}">${esc(b.scheduleId)}</a>`;
+      case "READING": return `metered <b>${esc(b.avgDb)} dB</b> avg, ${esc(b.maxDb)} dB peak over ${
+        esc(b.n)} samples <span class="mono" style="color:var(--muted);font-size:0.75rem">${esc((b.hash||"").slice(0,10))}…</span>`;
+      case "VIOLATION": return `<b style="color:var(--noise)">violation</b> — ${esc(b.rule)}; bond of ${
+        usdc(b.penalty)} redistributed`;
+      case "SETTLED": return `settled: ${b.payouts.filter((p) => p.amount > 0).map((p) =>
+        `${usdc(p.amount)} ${esc(p.token)} → ${esc(p.to.split(".")[0])}`).join(", ") || "nothing owed"}${
+        b.refund ? `, ${usdc(b.refund)} refunded` : ""}`;
+      case "GUARDRAIL": return `<span class="mono" style="font-size:0.78rem">${esc(b.rule)}</span> → <b>${
+        esc(b.decision)}</b>${b.detail ? ` — ${esc(b.detail)}` : ""}`;
+      default: return esc(JSON.stringify(b).slice(0, 140));
+    }
+  };
+
+  $("deals").className = "";
+  $("deals").innerHTML = deals.slice(0, 12).map(([id, ms], i) => {
+    const settled = ms.find((m) => m.type === "SETTLED");
+    const broke = ms.some((m) => m.type === "VIOLATION");
+    const esc_ = ms.find((m) => m.type === "ESCROWED");
+    const good = ms.filter((m) => m.verdict.ok).length;
+    const outcome = settled
+      ? (broke ? `<span class="badge bad"><span class="dot"></span> deal broken, bond re-split</span>`
+               : `<span class="badge live"><span class="dot"></span> kept and settled</span>`)
+      : `<span class="badge"><span class="dot"></span> in flight</span>`;
+    return `<details class="deal" ${i === 0 ? "open" : ""}>
+      <summary>
+        <span class="id">${esc(id)}</span>
+        ${outcome}
+        <span class="grow"></span>
+        <span class="meta">${ms.length} messages · <span class="ok">${good} verified</span>${
+          esc_ ? ` · ${usdc(esc_.body.amount + esc_.body.bond)} hUSDC held` : ""}</span>
+      </summary>
+      <div class="msgs">${ms.map((m) => `
+        <div class="msg">
+          <span class="mt ${esc(m.type)}">${esc(m.type)}</span>
+          <span><span class="who">${esc((m.from || "").split(".")[0])}${
+            m.to ? ` → ${esc(m.to.split(".")[0])}` : " → all"}</span><br>${line(m)}</span>
+          <span class="${m.verdict.ok ? "ok" : "no"}" title="${esc(m.verdict.why)}">${
+            m.verdict.ok ? "✓ signed" : "✗ " + esc(m.verdict.why)}</span>
+        </div>`).join("")}</div>
+    </details>`;
+  }).join("") || `<div class="skel">no deals on the topic yet</div>`;
+
+  // ── payouts table ───────────────────────────────────────────────────────
+  const rows = [];
+  for (const [id, ms] of deals) {
+    const s = ms.find((m) => m.type === "SETTLED");
+    if (!s) continue;
+    for (const p of s.body.payouts) {
+      if (!p.amount) continue;
+      rows.push({ id, ...p, broke: ms.some((m) => m.type === "VIOLATION") });
+    }
+  }
+  $("payouts").className = "panel";
+  $("payouts").innerHTML = rows.length ? `<table>
+    <thead><tr><th>deal</th><th>paid to</th><th>chain</th><th class="num">amount</th><th>proof</th></tr></thead>
+    <tbody>${rows.slice(0, 24).map((r) => `<tr>
+      <td class="mono" style="font-size:0.78rem">${esc(r.id)}${
+        r.broke ? ` <span style="color:var(--noise)">⚑</span>` : ""}</td>
+      <td>${esc(r.to)}</td>
+      <td>${r.chain === "sepolia"
+        ? `<span class="tag eth">Uniswap v4 → Sepolia</span>`
+        : `<span class="tag">Hedera</span>`}</td>
+      <td class="num">${usdc(r.amount)} ${esc(r.token)}</td>
+      <td><a class="mono" style="font-size:0.78rem" rel="noreferrer" href="${
+        r.chain === "sepolia" ? `https://sepolia.etherscan.io/tx/${esc(r.tx)}`
+                             : `https://hashscan.io/testnet/transaction/${esc(r.tx)}`
+      }">${short(r.tx)} ↗</a></td></tr>`).join("")}</tbody></table>
+    <div class="src">⚑ marks a deal the host broke: the pending schedule was deleted before expiry and
+      replaced with one that moves the bond to the flats that were actually disturbed.</div>`
+    : `<div class="skel">nothing settled on the topic yet</div>`;
+
+  return { msgs: msgs.length, deals: deals.length, verified: msgs.filter((m) => m.verdict.ok).length,
+           oldest: msgs[0]?.seq, newest: msgs.at(-1)?.seq };
+}
+
+// ── go ─────────────────────────────────────────────────────────────────────
+(async () => {
+  try {
+    const { flats, topic } = await loadEns();
+    const agentByName = new Map(flats.filter((f) => f.rec["hush.agent"])
+      .map((f) => [f.name, f.rec["hush.agent"]]));
+    $("status").innerHTML = badge("live", `ENS resolved · reading topic ${topic}`);
+    const { msgs, deals, verified, oldest, newest } = await loadTopic(topic, agentByName);
+    $("status").innerHTML = badge("live",
+      `live · ${flats.length} flats from ENS · ${deals} deals · ${verified}/${msgs} signatures verified in this browser`)
+      + ` <span class="mono" style="font-size:0.76rem;color:var(--muted)">topic ${topic}, messages ${
+        oldest}–${newest} (the most recent ${msgs}; the topic is longer)</span>`;
+  } catch (e) {
+    $("status").innerHTML = badge("bad", `could not reach the chain: ${String(e.message || e).slice(0, 90)}`);
+    for (const id of ["building", "deals", "payouts"]) {
+      const el = $(id);
+      if (el && el.classList.contains("skel")) el.textContent =
+        "this section needs a live RPC and mirror node; the fetch failed. Reload, or check the links in the header.";
+    }
+  }
+})();
+</script>
+</html>
