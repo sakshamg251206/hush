@@ -458,6 +458,8 @@
   .organise .said.bad { color: var(--noise); }
   .organise .said.good { color: var(--money); }
   .organise[data-locked="1"] .fields, .organise[data-locked="1"] .go .play { opacity: 0.4; pointer-events: none; }
+  .organise .locked { display: none; margin: 0 0 0.9rem; font-size: 0.82rem; color: var(--window); }
+  .organise[data-locked="1"] .locked { display: block; }
   .who { font-family: var(--mono); font-size: 0.78rem; color: var(--money); }
   /* The held-deal dialog is the same element the replay uses, so a real hold
      and a narrated one look identical on purpose — it is the same decision. */
@@ -561,6 +563,7 @@
     <form class="organise" id="organise" hidden>
       <h3>Organise a party</h3>
       <p class="why">Your flat's agent will ask the building, collect their prices, haggle, and hold the money — all before anybody turns the music on.</p>
+      <p class="locked">Connect the wallet that owns your flat to fill this in — it signs a sentence, not a transaction.</p>
       <div class="fields">
         <label>Your flat<select id="f-flat"></select></label>
         <label>Date<input type="date" id="f-date" required></label>
@@ -732,7 +735,22 @@
   const link = (href, text) => { const a = el("a", null, text); a.href = href; a.target = "_blank"; a.rel = "noreferrer"; return a; };
   const money = (n) => (n / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const flat = (n) => String(n ?? "").split(".")[0];
-  const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? "?" : d.toISOString().slice(11, 16); };
+  /**
+   * The form takes the time off your own clock, so the panel has to show it on
+   * the same one. It used to print `toISOString()`, so a window typed as
+   * 23:05 came back as "17:35" and looked like a different night.
+   */
+  const hhmm = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(+d) ? "?" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  };
+  /** Today where the person is, not where UTC is: after 05:30 IST those differ. */
+  const localDate = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const tzName = (() => {
+    try { return new Intl.DateTimeFormat([], { timeZoneName: "short" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value ?? ""; }
+    catch { return ""; }
+  })();
   /**
    * A cross-chain payout is denominated in hUSDC and swapped into the token the
    * neighbour asked for, so "225 ETH" would be a lie: the settled message
@@ -1376,8 +1394,8 @@
     const b0 = d.messages.find((m) => m.type === "REQUEST")?.body ?? {};
     $("terms").replaceChildren();
     if (b0.start) {
-      const nice = new Date(b0.start).toUTCString().slice(0, 3);
-      $("terms").append(el("div", null, `${nice} ${hhmm(b0.start)}–${hhmm(b0.end)} · up to ${b0.maxDb} dB`));
+      const nice = new Date(b0.start).toLocaleDateString([], { weekday: "short" });
+      $("terms").append(el("div", null, `${nice} ${hhmm(b0.start)}–${hhmm(b0.end)}${tzName ? ` ${tzName}` : ""} · up to ${b0.maxDb} dB`));
       const who = el("div");
       who.append(document.createTextNode("asked by "), el("b", null, `Flat ${flat(host)}`));
       $("terms").append(who);
@@ -1396,6 +1414,7 @@
      opened with their own wallet. No key reaches this file. */
 
   let session = null;
+  let knownFlats = [];
   const say = (text, kind) => {
     $("said").textContent = text;
     $("said").className = `said${kind ? ` ${kind}` : ""}`;
@@ -1424,17 +1443,35 @@
   async function connect() {
     const eth = window.ethereum;
     if (!eth) { say("No wallet in this browser. MetaMask or any EIP-1193 wallet works; it only has to sign a message.", "bad"); return; }
-    const flat = $("f-flat").value;
     try {
       say("Waiting for your wallet…");
       const [address] = await eth.request({ method: "eth_requestAccounts" });
+      /**
+       * Sign in as the flat this wallet actually owns.
+       *
+       * The form opens on whichever flat happens to be first, so connecting
+       * used to sign against that one and fail with a true but useless line
+       * about a flat you never chose. `hush.owner` is public, so the page can
+       * just look up which flat is yours and switch to it — and when the
+       * wallet owns none, say that instead of a mismatch.
+       */
+      const mine = knownFlats.filter((f) => f.owner && f.owner.toLowerCase() === address.toLowerCase());
+      if (!mine.length) {
+        say(`ENS says no flat in this building is owned by ${address.slice(0, 6)}…${address.slice(-4)}. Claim one with \`pnpm claim <flat> ${address}\`.`, "bad");
+        return;
+      }
+      if (!mine.some((f) => f.name === $("f-flat").value)) {
+        $("f-flat").value = mine[0].name;
+        $("f-flat").dispatchEvent(new Event("change"));
+      }
+      const flat = $("f-flat").value;
       const { nonce, message } = await api("/api/nonce", { flat, address });
       const signature = await eth.request({ method: "personal_sign", params: [message, address] });
       session = await api("/api/signin", { nonce, signature });
       $("who").textContent = `${session.address.slice(0, 6)}…${session.address.slice(-4)} · ${flat.split(".")[0]}`;
       $("connect").textContent = "Connected";
       $("organise").dataset["locked"] = "0";
-      say(`ENS says this wallet owns ${flat}. Pick a night.`, "good");
+      say(`ENS says this wallet owns ${flat}.${mine.length > 1 ? ` (and ${mine.length - 1} more)` : ""} Pick a night.`, "good");
     } catch (e) {
       // 4001 is the user closing the wallet, which is not an error worth shouting about.
       say(e?.code === 4001 ? "Signature cancelled." : String(e.message ?? e), "bad");
@@ -1526,7 +1563,16 @@
         o.disabled = !f.owner;
         return o;
       }));
-      $("f-date").value = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+      knownFlats = flats;
+      // Tonight. A party you are organising is almost always the one a few
+      // hours away, and a date silently set to tomorrow is how a window lands
+      // on a neighbour's blocked date without anybody choosing that.
+      $("f-date").value = localDate(new Date());
+      // A refusal names one flat. The moment you pick a different one it is
+      // describing something that is no longer on screen.
+      $("f-flat").addEventListener("change", () => {
+        if ($("said").classList.contains("bad")) say(session ? "" : "Connect the wallet that owns your flat first.");
+      });
       $("organise").hidden = false;
       $("organise").dataset["locked"] = "1";
       $("connect").hidden = false;

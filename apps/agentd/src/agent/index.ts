@@ -526,6 +526,23 @@ async function hostOnQuote(ctx: AgentCtx, msg: Message, rows: readonly MessageRo
     cap: ctx.config.cap,
   });
 
+  /**
+   * Giving up has to be said out loud.
+   *
+   * All three ways a host can fail to commit used to return a `note`, which is
+   * a line in this process's own log and nowhere else. Every neighbour that
+   * quoted was left waiting for an answer that would never come, and the page
+   * sat on "a deal is happening now" forever, because the topic — the only
+   * thing either of them reads — never learned the night was off. A DECLINE to
+   * each flat that answered closes the round for all of them.
+   */
+  const givingUp = (reason: string): Intent[] =>
+    priced.map((q) => ({
+      kind: "publish" as const,
+      msg: { ...base, type: "DECLINE" as const, to: q.flat, body: { reason } },
+      why: `host.budget: ${reason}`,
+    }));
+
   if (out.decision.action === "COUNTER") {
     /**
      * Countering some flats means accepting the rest, and it has to be said out
@@ -542,7 +559,10 @@ async function hostOnQuote(ctx: AgentCtx, msg: Message, rows: readonly MessageRo
     const bill = priced.map((q) => countered.get(q.flat) ?? q.price);
     const after = guardrails.hostCommitment({ prices: bill, budget: limit, cap: ctx.config.cap });
     if (after.decision === "deny")
-      return [{ kind: "note", line: `even after countering, ${msg.dealId} is over budget: ${after.detail}` }];
+      return [
+        { kind: "note", line: `even after countering, ${msg.dealId} is over budget: ${after.detail}` },
+        ...givingUp(`even after countering, this night is over my owner's budget (${after.detail})`),
+      ];
 
     const moves: Intent[] = priced.map((q) => {
       const counter = countered.get(q.flat);
@@ -565,14 +585,21 @@ async function hostOnQuote(ctx: AgentCtx, msg: Message, rows: readonly MessageRo
     return moves;
   }
   if (out.decision.action === "CANCEL")
-    return [{ kind: "note", line: `host cancelled ${msg.dealId}: ${out.decision.reason}` }];
+    return [
+      { kind: "note", line: `host cancelled ${msg.dealId}: ${out.decision.reason}` },
+      ...givingUp(out.decision.reason),
+    ];
 
   const accepts: Intent[] = priced.map((q) => ({
     kind: "publish" as const,
     msg: { ...base, type: "ACCEPT" as const, to: q.flat, body: { price: q.price, terms: { endBy: request.end } } },
     why: `${budget.rule}: ${budget.detail}`,
   }));
-  if (budget.decision === "deny") return [{ kind: "note", line: `host will not commit: ${budget.detail}` }];
+  if (budget.decision === "deny")
+    return [
+      { kind: "note", line: `host will not commit: ${budget.detail}` },
+      ...givingUp(`this night is over my owner's budget (${budget.detail})`),
+    ];
   if (budget.decision === "needs-human")
     return [{ kind: "needs-human", dealId: msg.dealId, detail: budget.detail, resume: accepts }];
   return accepts;

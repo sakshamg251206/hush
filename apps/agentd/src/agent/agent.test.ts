@@ -205,6 +205,31 @@ describe("the host collecting quotes", () => {
     expect(Math.max(0, ...accepted)).toBeLessThan(225_000_000);
   });
 
+  it("says so on the topic when it gives up, instead of leaving everyone waiting", async () => {
+    // 1,200 + 100 + 0 + 0 against a 300 budget. Countering every flat to its
+    // floor cannot save it, so the host walks away — and the four flats that
+    // answered learn that from the log, not from a line in one process's
+    // stdout. This is the deal that sat open forever on the live topic.
+    // A budget of 1 that not even every flat's published floor can fit under,
+    // so countering cannot rescue it either.
+    const broke = { ...request, body: { ...request.body, budget: 1 } };
+    const history = (): MessageRow[] => [
+      row(broke),
+      quote("502", 1_200_000_000),
+      quote("201", 100_000_000),
+      quote("301", 0),
+      quote("402", 0),
+    ];
+    const out = await react(ctxFor("302", { history }), incoming);
+    const msgs = publishes(out);
+    expect(msgs.length).toBeGreaterThan(0);
+    expect(msgs.every((m) => m.type === "DECLINE")).toBe(true);
+    expect(new Set(msgs.map((m) => (m as { to?: string }).to))).toEqual(
+      new Set([n("502"), n("201"), n("301"), n("402")]),
+    );
+    expect(msgs.every((m) => /budget/i.test((m.body as { reason: string }).reason))).toBe(true);
+  });
+
   it("stops for a human when the total is inside the budget but over the cap", async () => {
     const history = (): MessageRow[] => [
       row(request),

@@ -4,6 +4,7 @@ import { effectiveFloor } from "../guardrails/index.js";
 import {
   datesSpanned,
   quietMinutes,
+  zoned,
   fallbackHostPlan,
   fallbackQuote,
   DEFAULT_TZ,
@@ -67,6 +68,14 @@ async function decide<D>(
   return { decision: fallback(), source: "fallback", notes };
 }
 
+/** "2026-12-06 23:05 (weekend)" — the window as the building's clock shows it. */
+function localTime(at: string, tz: string): string {
+  const z = zoned(new Date(at), tz);
+  const hh = String(Math.floor(z.minutes / 60)).padStart(2, "0");
+  const mm = String(z.minutes % 60).padStart(2, "0");
+  return `${z.date} ${hh}:${mm} (${z.weekend ? "weekend" : "weekday"})`;
+}
+
 export type NeighbourInput = {
   request: Request;
   flat: FlatProfile;
@@ -82,10 +91,38 @@ export function priceRequest(brain: Brain, input: NeighbourInput): Promise<Outco
   // The floor only binds on minutes inside this flat's quiet hours (§4.1), so a
   // free quote for a mid-afternoon window is a valid answer, not a broken one.
   const floor = effectiveFloor(flat.floor, quietMinutes(request.start, request.end, flat.quiet, tz));
+  /**
+   * Hand the model the arithmetic, not the raw timestamps.
+   *
+   * It used to get `start`/`end` as UTC instants, the quiet-hour strings, and
+   * the `dnd` list, and was expected to do the timezone conversion, the
+   * overlap and the date-set membership itself. It is bad at all three, and
+   * every one of them is already computed here deterministically. On a live
+   * window of 23:05-23:55 IST, three of four agents got it wrong: the flat
+   * with 50 costly minutes declined because it believed the night fell on a
+   * blocked date it did not, and two flats with *zero* costly minutes charged
+   * 100 and 1,200. The model's job is judgement — is this worth more to my
+   * owner than the formula says, would a shorter night do, what can I say out
+   * loud. Not arithmetic.
+   */
+  const quiet = quietMinutes(request.start, request.end, flat.quiet, tz);
+  const reference = fallbackQuote({ request, flat, rules, owner });
+  const facts = {
+    tz,
+    localStart: localTime(request.start, tz),
+    localEnd: localTime(request.end, tz),
+    datesSpanned: datesSpanned(request.start, request.end, tz),
+    onBlockedDate: onDnd,
+    minutesInsideYourQuietHours: quiet,
+    minimumYouMayQuote: floor,
+    referencePrice: reference.action === "QUOTE" ? reference.price : 0,
+    referenceWouldDecline: reference.action === "DECLINE",
+  };
   return decide(
     brain,
     NEIGHBOUR_PROMPT,
     {
+      facts,
       request,
       // The public ENS profile, minus `name`/`agent`/`hedera`/`endpoint`: the model
       // has no use for addresses and cannot be tricked into quoting them.
@@ -109,6 +146,18 @@ export function priceRequest(brain: Brain, input: NeighbourInput): Promise<Outco
         if (d.price < floor) throw new Error(`price ${d.price} below floor ${floor}`);
         if (onDnd && !owner.allowDndQuotes) throw new Error("quoted on a date the owner blocked");
       }
+      /**
+       * Every flat has a price. That is the whole claim of the project, and a
+       * flat that simply refuses is not in the market at all — it has a
+       * `floor` for "not below this" and `hush.dnd` for "not at any price", and
+       * those are the published ways to say no. Refusing on a date the owner
+       * did not block says nothing a neighbour can act on, and it is how the
+       * model smuggles private owner context back in as a veto. Rejecting it
+       * costs a retry and then falls back to the §5.1 price, which never
+       * declines off a blocked date either.
+       */
+      if (d.action === "DECLINE" && !onDnd)
+        throw new Error("declined a night that is not on a blocked date — name a price instead");
       return d;
     },
     () => fallbackQuote({ request, flat, rules, owner }),

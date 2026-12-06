@@ -73,11 +73,11 @@ describe("priceRequest", () => {
   });
 
   it("accepts a good answer on the second attempt", async () => {
-    const s = stub("sorry, I can't do that", '{"action":"DECLINE","reason":"bad night for me"}');
+    const s = stub("sorry, I can't do that", '{"action":"QUOTE","price":600000,"reason":"bad night for me"}');
     const out = await priceRequest(s.brain, input);
     expect(s.calls).toBe(2);
     expect(out.source).toBe("llm");
-    expect(out.decision.action).toBe("DECLINE");
+    expect(out.decision).toHaveProperty("price", 600_000);
   });
 
   it("falls back when there is no API key at all, without ever calling out", async () => {
@@ -118,6 +118,74 @@ describe("priceRequest", () => {
     expect(
       (await priceRequest(stub('{"action":"DECLINE","reason":"no","price":5}').brain, input)).source,
     ).toBe("fallback");
+  });
+});
+
+describe("the arithmetic is handed over, not asked for (§5)", () => {
+  /**
+   * A live window of 23:05-23:55 IST on 2026-12-06. 402 blocks 12-07 and 12-08,
+   * so this night is *not* blocked — but it is in UTC on the 6th at 17:35, and
+   * three of four agents got the conversion wrong on the real topic.
+   */
+  const sundayLate: Request = {
+    start: "2026-12-06T17:35:00.000Z",
+    end: "2026-12-06T18:25:00.000Z",
+    maxDb: 75,
+    kind: "party",
+  };
+  const kolkata = { ...BUILDING_RULES, tz: "Asia/Kolkata" };
+
+  it("tells the model the local time, the dates spanned and whether any is blocked", async () => {
+    let seen = "";
+    const brain: Brain = {
+      llm: async ({ user }) => {
+        seen = user;
+        return '{"action":"QUOTE","price":150000000,"reason":"ok"}';
+      },
+    };
+    await priceRequest(brain, { request: sundayLate, flat: f402.profile, rules: kolkata, owner: f402.owner });
+    const facts = JSON.parse(seen).facts;
+    expect(facts.datesSpanned).toEqual(["2026-12-06"]);
+    expect(facts.onBlockedDate).toBe(false);
+    expect(facts.localStart).toContain("2026-12-06 23:05");
+    expect(typeof facts.minutesInsideYourQuietHours).toBe("number");
+  });
+
+  it("a flat whose quiet hours the night never touches is told it costs nothing", async () => {
+    let seen = "";
+    const brain: Brain = {
+      llm: async ({ user }) => {
+        seen = user;
+        return '{"action":"QUOTE","price":0,"reason":"fine by me"}';
+      },
+    };
+    // A flat that sleeps from 00:30: 23:05-23:55 never touches its quiet hours,
+    // however late the UTC timestamp makes the night look.
+    const f502 = persona("502");
+    const lateSleeper = { ...f502.profile, quiet: { weekday: "00:30-09:00", weekend: "00:30-09:00" } };
+    await priceRequest(brain, { request: sundayLate, flat: lateSleeper, rules: kolkata, owner: f502.owner });
+    expect(JSON.parse(seen).facts.minutesInsideYourQuietHours).toBe(0);
+  });
+
+  it("refuses a DECLINE on a date the owner never blocked, and prices it instead", async () => {
+    const s = stub('{"action":"DECLINE","reason":"this night will not work for me"}');
+    const out = await priceRequest(s.brain, { request: sundayLate, flat: f402.profile, rules: kolkata, owner: f402.owner });
+    expect(s.calls).toBe(2); // tried once, retried once, then gave up on the model
+    expect(out.source).toBe("fallback");
+    expect(out.decision.action).toBe("QUOTE");
+  });
+
+  it("still lets a flat decline a date its owner did block", async () => {
+    const blocked: Request = { ...sundayLate, start: "2026-12-07T17:35:00.000Z", end: "2026-12-07T18:25:00.000Z" };
+    const { brain } = stub('{"action":"DECLINE","reason":"that date is blocked for me"}');
+    const out = await priceRequest(brain, {
+      request: blocked,
+      flat: f402.profile,
+      rules: kolkata,
+      owner: { ...f402.owner, allowDndQuotes: false },
+    });
+    expect(out.source).toBe("llm");
+    expect(out.decision.action).toBe("DECLINE");
   });
 });
 

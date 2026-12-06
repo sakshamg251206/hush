@@ -104,10 +104,14 @@ export function createDaemon(deps: DaemonDeps) {
      * anything is signed — the same thing `askedAt` does for the rate limit and
      * `published` does for an accusation. A neighbour's own ACCEPT is covered
      * by the same key, and it has exactly one of those per deal too.
+     *
+     * DECLINE is in the set for both directions: a neighbour's refusal is its
+     * one answer to the round, and a host that gives up announces it to every
+     * flat that quoted — once, not on every later poll.
      */
+    const ROUND = new Set(["ACCEPT", "COUNTER", "DECLINE"]);
     const reply = intents.find(
-      (i): i is Extract<Intent, { kind: "publish" }> =>
-        i.kind === "publish" && (i.msg.type === "ACCEPT" || i.msg.type === "COUNTER"),
+      (i): i is Extract<Intent, { kind: "publish" }> => i.kind === "publish" && ROUND.has(i.msg.type),
     );
     if (reply) {
       const round = `reply:${reply.msg.dealId}:${agent.config.name}`;
