@@ -56,6 +56,17 @@ correct behaviour and a dead end if nobody is awake to answer. After 01:15 all o
 **3. One REQUEST per flat per hour, counted off the topic.** Rehearsing burns it. `pnpm claim --list`
 does not show this; the refusal does (`rate.request: last REQUEST was 2819s ago`). Plan to wait.
 
+That limit lives on the **daemon's** request path — the one the browser uses. `pnpm ask` signs with
+the flat's agent key and publishes straight to HCS, so it bypasses both the rate limit and the
+`hush.owner` check. It is a developer tool, not a second front door: do not cite a scripted request
+as evidence that either guardrail held.
+
+**4. Keep the window close.** The schedule fires at the window's end plus `HUSH_GRACE_SECONDS`, and
+the daemon waits that long plus ten minutes before giving up on it. A window hours away means a
+schedule hours away and a very long wait — and if the daemon is stopped in between, the payout still
+fires on Hedera but the Uniswap leg and the receipt do not. Ask for a night that starts within about
+ten minutes.
+
 Budget 20 minutes once those three line up.
 
 ```bash

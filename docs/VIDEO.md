@@ -41,6 +41,11 @@ burns it. Rotate the host flat between takes: 302, then 502, then 201 — never 
 that must *charge* for the Uniswap leg to fire. Whichever you host from, `pnpm claim --list` must
 already show your wallet as its owner.
 
+**You no longer pick the flat by hand.** Connecting the wallet looks up which flat ENS says it owns
+and switches the form to it; if it owns none, it says so and names the `pnpm claim` command. The
+date defaults to today. Both matter on camera: the old form opened on whichever flat came first and
+on tomorrow's date, which is how a window landed on a neighbour's blocked date.
+
 Open these tabs in this order so you never type a URL on camera:
 
 1. `localhost:4600`
