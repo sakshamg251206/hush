@@ -101,12 +101,30 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
    * The names this server answers a privileged request on. Loopback by default;
    * HUSH_WEB_HOST adds whatever you deliberately exposed it as, so serving to a
    * phone works but `evil.example` pointed at 127.0.0.1 does not.
+   *
+   * HUSH_PUBLIC_HOST exists because HUSH_WEB_HOST cannot do this job alone: it is
+   * also the *bind* address (see HOST above). Behind a tunnel the two are
+   * necessarily different — the socket stays on 127.0.0.1 and the name in the
+   * browser's `Host` header is something like `x.trycloudflare.com`, which is not
+   * an address this machine can bind. So this is the public name(s) only,
+   * comma-separated, and it never widens what we listen on.
+   *
+   * Still an explicit allowlist, for the reason in `sameSite` below: `Host` and
+   * `Origin` are both attacker-chooseable, so a fixed list is the only one of
+   * the three that is not. A wildcard like `*.trycloudflare.com` would hand every
+   * other person's quick tunnel a same-site path to this daemon, so: no wildcards.
    */
-  const ALLOWED_HOSTS = new Set(
-    ["localhost", "127.0.0.1", "[::1]", process.env["HUSH_WEB_HOST"]]
+  const publicHosts = (process.env["HUSH_PUBLIC_HOST"] ?? "")
+    .split(",")
+    .map((h) => h.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
+    .filter((h) => h.length > 0);
+  const ALLOWED_HOSTS = new Set([
+    ...["localhost", "127.0.0.1", "[::1]", process.env["HUSH_WEB_HOST"]]
       .filter((h): h is string => typeof h === "string" && h.length > 0)
       .flatMap((h) => [`${h}:${PORT}`, h]),
-  );
+    // A tunnel terminates TLS on :443, so the public name arrives without a port.
+    ...publicHosts.flatMap((h) => [h, `${h}:${PORT}`, `${h}:443`]),
+  ]);
 
   /**
    * Every POST here either signs with a flat's key or moves a flat's money, so a

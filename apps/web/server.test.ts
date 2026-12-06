@@ -1,0 +1,196 @@
+/**
+ * The front door's CSRF boundary.
+ *
+ * Every POST here either signs with a flat's key or moves a flat's money, so the
+ * `Host`/`Origin` allowlist in `sameSite` is the only thing between a page you
+ * merely happen to be visiting and this daemon. It had no tests at all until
+ * HUSH_PUBLIC_HOST was added for tunnelled demos, which widens exactly that
+ * boundary — so these pin what the allowlist does and, more importantly, what it
+ * still refuses.
+ *
+ * The POSTs below are refused for two different reasons and the distinction is
+ * the whole point: "cross-origin" means the allowlist rejected it, anything else
+ * means it got past the allowlist and was refused further in. A test that only
+ * checked "did it fail" would pass with the allowlist deleted.
+ */
+import { request as httpRequest } from "node:http";
+import { afterEach, describe, expect, it } from "vitest";
+import { startWeb, type Control } from "./server.js";
+import type { Store } from "../agentd/src/store/index.js";
+import type { Bus } from "../agentd/src/bus/index.js";
+
+const control: Control = {
+  request: async () => ({ dealId: "d1" }),
+  pending: () => [],
+  approve: async () => true,
+  decline: () => true,
+  flats: async () => [
+    { name: "402.hush-skyline.eth", label: "402", owner: "0x" + "11".repeat(20), hosted: true, profile: {} },
+  ],
+};
+/** Never reached by anything these tests ask for; a Proxy makes that an error, not a silent pass. */
+const unreachable = <T,>(what: string): T =>
+  new Proxy({} as object, {
+    get(_t, prop) {
+      throw new Error(`${what}.${String(prop)} should not be reached by a request the allowlist refuses`);
+    },
+  }) as T;
+
+let close: (() => void) | undefined;
+afterEach(() => {
+  close?.();
+  close = undefined;
+  delete process.env["HUSH_PUBLIC_HOST"];
+});
+
+/**
+ * A counter, not `Math.random()`. The first version of this file picked a random
+ * port per test and failed about one run in ten on a port collision — a flaky
+ * security test is worse than no security test, because the next person to see
+ * it red learns to re-run instead of to look.
+ */
+let nextPort = 14600;
+
+const serve = (publicHost?: string): { port: number } => {
+  if (publicHost === undefined) delete process.env["HUSH_PUBLIC_HOST"];
+  else process.env["HUSH_PUBLIC_HOST"] = publicHost;
+  const port = nextPort++;
+  const w = startWeb({
+    store: unreachable<Store>("store"),
+    bus: unreachable<Bus>("bus"),
+    control,
+    port,
+    building: "hush-skyline.eth",
+    topicId: "0.0.1",
+    log: () => {},
+  });
+  close = w.close;
+  return { port };
+};
+
+/**
+ * Raw `node:http`, not `fetch`. undici silently drops an attempt to set `Host`,
+ * so a fetch-based version of these tests sends `127.0.0.1:<port>` every time,
+ * is accepted every time, and passes while asserting nothing at all. The first
+ * draft of this file did exactly that. An attacker's browser does set `Host`,
+ * so the test has to be able to as well.
+ */
+const send = (
+  port: number,
+  opts: { path?: string; method?: string; headers?: Record<string, string>; body?: string },
+): Promise<{ status: number; body: string }> =>
+  new Promise((resolve, reject) => {
+    const body = opts.body ?? "";
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port,
+        path: opts.path ?? "/api/nonce",
+        method: opts.method ?? "POST",
+        headers: {
+          ...(opts.method === "GET" ? {} : { "content-type": "application/json" }),
+          "content-length": Buffer.byteLength(body),
+          ...opts.headers,
+        },
+      },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (c) => (text += c));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, body: text }));
+      },
+    );
+    req.on("error", reject);
+    if (body) req.write(body);
+    req.end();
+  });
+
+const post = (port: number, headers: Record<string, string>): Promise<{ status: number; body: string }> =>
+  send(port, { headers, body: JSON.stringify({ flat: "402.hush-skyline.eth", address: "0x" + "22".repeat(20) }) });
+
+const TUNNEL = "neighbourly-noise-demo.trycloudflare.com";
+
+describe("the POST allowlist", () => {
+  it("accepts loopback with the port, as a browser on this machine sends it", async () => {
+    const { port } = serve();
+    const r = await post(port, { host: `localhost:${port}` });
+    expect(r.body).not.toContain("cross-origin");
+  });
+
+  it("refuses a tunnel hostname when HUSH_PUBLIC_HOST is not set", async () => {
+    const { port } = serve();
+    const r = await post(port, { host: TUNNEL });
+    expect(r.status).toBe(403);
+    expect(r.body).toContain("cross-origin");
+  });
+
+  it("accepts that same hostname once HUSH_PUBLIC_HOST names it", async () => {
+    const { port } = serve(TUNNEL);
+    const r = await post(port, { host: TUNNEL });
+    expect(r.body).not.toContain("cross-origin");
+  });
+
+  it("accepts it with :443, which is how a TLS-terminating tunnel may send it", async () => {
+    const { port } = serve(TUNNEL);
+    const r = await post(port, { host: `${TUNNEL}:443` });
+    expect(r.body).not.toContain("cross-origin");
+  });
+
+  it("takes a URL or a trailing slash in the env var, not just a bare host", async () => {
+    const { port } = serve(`https://${TUNNEL}/`);
+    const r = await post(port, { host: TUNNEL });
+    expect(r.body).not.toContain("cross-origin");
+  });
+
+  it("still refuses a DIFFERENT tunnel on the same domain — no wildcards", async () => {
+    const { port } = serve(TUNNEL);
+    const r = await post(port, { host: "someone-elses.trycloudflare.com" });
+    expect(r.status).toBe(403);
+    expect(r.body).toContain("cross-origin");
+  });
+
+  it("refuses an allowed Host carrying somebody else's Origin", async () => {
+    const { port } = serve(TUNNEL);
+    const r = await post(port, { host: TUNNEL, origin: "https://evil.example" });
+    expect(r.status).toBe(403);
+    expect(r.body).toContain("cross-origin");
+  });
+
+  it("accepts an allowed Host with its own Origin", async () => {
+    const { port } = serve(TUNNEL);
+    const r = await post(port, { host: TUNNEL, origin: `https://${TUNNEL}` });
+    expect(r.body).not.toContain("cross-origin");
+  });
+
+  it("refuses a rebinding attacker who points his own name at us", async () => {
+    const { port } = serve(TUNNEL);
+    const r = await post(port, { host: `evil.example:${port}`, origin: `http://evil.example:${port}` });
+    expect(r.status).toBe(403);
+    expect(r.body).toContain("cross-origin");
+  });
+
+  it("demands JSON, so a cross-site form post cannot reach a route", async () => {
+    const { port } = serve();
+    const r = await send(port, {
+      headers: { "content-type": "application/x-www-form-urlencoded", host: `localhost:${port}` },
+      body: "flat=402.hush-skyline.eth",
+    });
+    expect(r.status).toBe(403);
+    expect(r.body).toContain("cross-origin");
+  });
+});
+
+describe("the public read path", () => {
+  it("serves /api/context on an allowed public host", async () => {
+    const { port } = serve(TUNNEL);
+    const r = await send(port, { path: "/api/context", method: "GET", headers: { host: TUNNEL } });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toMatchObject({ building: "hush-skyline.eth", topicId: "0.0.1" });
+  });
+
+  it("refuses /api/context on a host nobody allowed", async () => {
+    const { port } = serve();
+    const r = await send(port, { path: "/api/context", method: "GET", headers: { host: "evil.example" } });
+    expect(r.status).toBe(403);
+  });
+});

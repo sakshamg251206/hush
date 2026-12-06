@@ -17,6 +17,21 @@ to it — that signature check is the only reason to believe any of it, and on t
 the check rather than taking our dashboard's word for it. Reload and you are reading the chains
 again, not a cache of ours.
 
+That page is read-only by design, because it holds no keys. The *interactive* HUSH — the one where
+you connect a wallet and ask your building for a Saturday night — runs where the agent keys are:
+
+```bash
+pnpm agentd     # local: http://localhost:4600
+pnpm share      # same thing, plus one HTTPS URL you can open on a phone
+```
+
+`pnpm share` exists for showing it on two devices at once. It opens a Cloudflare quick tunnel, then
+starts the daemon with that tunnel's hostname in its CSRF allowlist — in that order, because the
+hostname is random and the daemon needs it at boot. The keys never move: the socket stays on
+loopback and Cloudflare forwards to it. Being HTTPS is also what lets a phone's browser give
+`/meter` its microphone, which a LAN address over plain http never will. The URL changes each run
+and dies with the process.
+
 ```
 Flat 302 wants to throw a party, 23:30–01:00. Its budget is 300 hUSDC.
   402's agent  — exam at 9am       → 225 hUSDC, "this runs into my quiet hours"

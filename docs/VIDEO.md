@@ -60,6 +60,20 @@ pnpm agentd                  # :4600 by default — wait for "watching hush-skyl
 > `curl -s localhost:<port>/api/context` must print the building, `"live":true`, and all five
 > signable flats.
 
+**Recording from a phone, or showing it on two screens: `pnpm share`.** It opens a Cloudflare quick
+tunnel, reads the hostname it was given, and starts the daemon with that name in its CSRF allowlist
+— in that order, because the daemon needs the name at boot and the name does not exist until the
+tunnel is up. It prints one HTTPS URL to open on both devices, and refuses to start if a daemon is
+already running. Ctrl-C stops both.
+
+Two reasons to prefer it over a LAN address: the tunnel is **HTTPS**, so the phone will actually let
+`/meter` use its microphone (`getUserMedia` is refused on a plain-http origin that is not localhost
+— a LAN IP never qualifies), and the agent keys never leave this machine, because the socket is
+still on loopback and Cloudflare forwards to it.
+
+The URL is different every run and dies with the process, so generate it *before* you start
+recording and do not put it in the video description — use the GitHub Pages link there instead.
+
 **Timing is not optional.** A window must land inside a flat's published quiet hours to cost
 anything; outside them every agent correctly quotes zero and there is nothing to escrow, violate or
 settle. On this building, **record after 23:00 IST** (402 charges, and 402 is the flat paid in ETH,
