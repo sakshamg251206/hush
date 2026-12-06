@@ -309,6 +309,20 @@ Honesty here is cheap and the alternative is embarrassing.
   sample count, and rejects any timestamp outside the last two minutes — evidence a flat's agent
   signs should not be something another page, or a backdated one, can mint. Serving it to a phone
   on your LAN (`HUSH_WEB_HOST=0.0.0.0`) opens a signing oracle to that network, deliberately.
+
+  **What it still does not do is demand a wallet session for the flat it signs for**, and that is
+  the honest gap here. On loopback it is defensible — whoever is at the keyboard already has every
+  agent key in `.env`, so a session would be ceremony. It stops being defensible the moment the
+  daemon is reachable from the internet, because a reading is the *oracle* the violation rule reads,
+  and a violation moves the host's bond to the neighbours: anyone who found the URL could make a
+  flat's own agent sign 120 dB onto the public topic and point somebody else's money at themselves.
+  Network position was the only thing holding that shut.
+
+  So `pnpm share` mints a per-run token, puts it in the `/meter` link it prints, and the server
+  refuses a reading that arrives over a public host without it. A token in a link is a **demo-grade
+  secret, not an identity** — it is in your shell history and anyone you send the link to can post
+  readings for the rest of the run. The principled fix is a wallet session per reading, bound to the
+  flat the way `/api/request` already binds one; that is not built. Loopback behaviour is unchanged.
 - **The cross-chain leg trusts our treasury.** A Hedera payout owed in a Sepolia token is paid to the
   HUSH treasury on Hedera and forwarded on Sepolia. Both legs are logged under one `dealId`. This is
   a hackathon simplification, not a bridge.

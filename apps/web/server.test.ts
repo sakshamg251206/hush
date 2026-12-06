@@ -180,6 +180,96 @@ describe("the POST allowlist", () => {
   });
 });
 
+/**
+ * `/api/samples` makes a flat's agent sign a meter reading, and a reading is the
+ * oracle the violation rule reads — a violation moves the host's bond to the
+ * neighbours. It has never demanded a session, which is a documented trade on
+ * loopback (whoever is at the keyboard has the keys) and a hole over a tunnel.
+ *
+ * The bus here is a stub that records instead of publishing: a test for forged
+ * evidence must not be able to put forged evidence on the real topic.
+ */
+describe("meter readings over a public host", () => {
+  const published: unknown[] = [];
+  const storeStub = { deal: () => ({ deal_id: "d1" }) } as unknown as Store;
+  const busStub = {
+    publish: async (msg: unknown) => {
+      published.push(msg);
+      return { sequenceNumber: published.length, hashscan: "x" };
+    },
+  } as unknown as Bus;
+
+  const serveMeter = (publicHost?: string, token?: string): { port: number } => {
+    if (publicHost === undefined) delete process.env["HUSH_PUBLIC_HOST"];
+    else process.env["HUSH_PUBLIC_HOST"] = publicHost;
+    if (token === undefined) delete process.env["HUSH_SHARE_TOKEN"];
+    else process.env["HUSH_SHARE_TOKEN"] = token;
+    const port = nextPort++;
+    const w = startWeb({
+      store: storeStub, bus: busStub, control, port,
+      building: "hush-skyline.eth", topicId: "0.0.1", log: () => {},
+    });
+    close = w.close;
+    return { port };
+  };
+
+  const sample = (): string =>
+    JSON.stringify({
+      flat: "402.hush-skyline.eth",
+      dealId: "d1",
+      samples: [{ ts: new Date().toISOString(), db: 120 }],
+    });
+
+  afterEach(() => {
+    published.length = 0;
+    delete process.env["HUSH_SHARE_TOKEN"];
+  });
+
+  it("refuses a reading over a public host when no share token exists", async () => {
+    const { port } = serveMeter(TUNNEL);
+    const r = await send(port, { path: "/api/samples", headers: { host: TUNNEL }, body: sample() });
+    expect(r.status).toBe(403);
+    expect(r.body).toContain("share token");
+    expect(published).toHaveLength(0);
+  });
+
+  it("refuses a reading over a public host with no token presented", async () => {
+    const { port } = serveMeter(TUNNEL, "s3cret-token-value");
+    const r = await send(port, { path: "/api/samples", headers: { host: TUNNEL }, body: sample() });
+    expect(r.status).toBe(403);
+    expect(published).toHaveLength(0);
+  });
+
+  it("refuses a reading with the wrong token", async () => {
+    const { port } = serveMeter(TUNNEL, "s3cret-token-value");
+    const r = await send(port, {
+      path: "/api/samples",
+      headers: { host: TUNNEL, "x-hush-share": "wrong-token-value!" },
+      body: sample(),
+    });
+    expect(r.status).toBe(403);
+    expect(published).toHaveLength(0);
+  });
+
+  it("accepts a reading with the right token", async () => {
+    const { port } = serveMeter(TUNNEL, "s3cret-token-value");
+    const r = await send(port, {
+      path: "/api/samples",
+      headers: { host: TUNNEL, "x-hush-share": "s3cret-token-value" },
+      body: sample(),
+    });
+    expect(r.status).toBe(200);
+    expect(published).toHaveLength(1);
+  });
+
+  it("still accepts a reading on loopback with no token, as it always has", async () => {
+    const { port } = serveMeter(TUNNEL, "s3cret-token-value");
+    const r = await send(port, { path: "/api/samples", headers: { host: `localhost:${port}` }, body: sample() });
+    expect(r.status).toBe(200);
+    expect(published).toHaveLength(1);
+  });
+});
+
 describe("the public read path", () => {
   it("serves /api/context on an allowed public host", async () => {
     const { port } = serve(TUNNEL);

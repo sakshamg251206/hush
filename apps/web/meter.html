@@ -112,6 +112,9 @@
     return 20 * Math.log10(Math.max(rms, 1e-8));
   }
 
+  /** Carried in the link rather than typed; absent for a local run, which needs none. */
+  const SHARE_TOKEN = new URLSearchParams(location.search).get("k") ?? "";
+
   async function flats() {
     // /api/flats is the building as ENS describes it; /api/context says which
     // of those flats this machine can actually sign a reading for.
@@ -197,7 +200,11 @@
     try {
       const res = await fetch("/api/samples", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        // `?k=` is the per-run share token `pnpm share` puts in this page's link.
+        // Served on loopback there is none and the server does not ask for one;
+        // reached over a tunnel the server refuses a reading without it, because
+        // a reading is evidence and a violation moves the host's bond.
+        headers: { "content-type": "application/json", ...(SHARE_TOKEN ? { "x-hush-share": SHARE_TOKEN } : {}) },
         body: JSON.stringify({ flat: $("flat").value, dealId: $("deal").value, samples }),
       });
       const out = await res.json();

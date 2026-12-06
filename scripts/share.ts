@@ -26,6 +26,7 @@
  */
 import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 
 const argv = process.argv.slice(2);
@@ -100,8 +101,21 @@ const url = await new Promise<string>((resolve, reject) => {
 const host = new URL(url).host;
 console.log(`  tunnel up: ${url}\n\n  starting the daemon with that name allowed …\n`);
 
+/**
+ * A per-run secret for `/api/samples`. That route makes a flat's agent sign a
+ * meter reading and readings are what the violation rule treats as evidence, so
+ * over a tunnel it is a way to move somebody's bond. It has never demanded a
+ * session — on loopback, whoever is at the keyboard has the keys anyway — so
+ * exposing it is what makes a gate necessary.
+ *
+ * A token in the link, not a wallet signature, because the device that posts
+ * readings is a phone and asking for a MetaMask signature per window on a phone
+ * mid-demo is how the feature stops being used. It dies with this process.
+ */
+const shareToken = randomBytes(24).toString("base64url");
+
 const daemon = spawn("pnpm", ["agentd"], {
-  env: { ...process.env, PORT: String(PORT), HUSH_PUBLIC_HOST: host },
+  env: { ...process.env, PORT: String(PORT), HUSH_PUBLIC_HOST: host, HUSH_SHARE_TOKEN: shareToken },
   stdio: ["ignore", "pipe", "pipe"],
 });
 children.push(daemon);
@@ -121,11 +135,16 @@ const banner = (): void => {
       "",
       "  ──────────────────────────────────────────────────────────────",
       `   Open on both devices:   ${url}`,
-      `   The meter, on a phone:  ${url}/meter`,
+      `   The meter, on a phone:  ${url}/meter?k=${shareToken}`,
       "  ──────────────────────────────────────────────────────────────",
       "",
       "   The tunnel is HTTPS, which is why the phone will let the meter",
       "   use its microphone — a LAN address over http never would.",
+      "",
+      "   The meter link carries a one-run token, and it is the only link that",
+      "   needs it: posting a reading makes a flat's agent sign evidence, and a",
+      "   violation moves the host's bond, so it is not left open to whoever",
+      "   finds the URL. Send that link to the phone; keep it out of the video.",
       "",
       "   Connect the wallet that ENS says owns the flat. `pnpm claim --list`",
       "   shows which wallet owns what; a flat you do not own cannot be hosted",

@@ -24,7 +24,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { verifyMessage, type Address } from "viem";
 import type { Store } from "../agentd/src/store/index.js";
 import type { Bus } from "../agentd/src/bus/index.js";
@@ -141,6 +141,17 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
    * Network position is still not authentication. It never was: that is what the
    * wallet signature below is for.
    */
+  /**
+   * Did this request arrive over the tunnel rather than on loopback? Several
+   * things that are merely *awkward* on a laptop become dangerous the moment the
+   * daemon is reachable from the internet, so they are gated on this rather than
+   * on nothing. It is not authentication — it is "which threat model applies".
+   */
+  const viaPublicHost = (req: IncomingMessage): boolean => {
+    const host = req.headers.host ?? "";
+    return publicHosts.some((h) => host === h || host === `${h}:${PORT}` || host === `${h}:443`);
+  };
+
   const sameSite = (req: IncomingMessage): boolean => {
     if (req.headers["content-type"] !== "application/json") return false;
     if (!ALLOWED_HOSTS.has(req.headers.host ?? "")) return false;
@@ -240,8 +251,33 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
    * privileged endpoint that does not demand a session for the flat it signs
    * for: see the honest limits in README. It still only signs for a flat in this
    * building whose key is already on this machine.
+   *
+   * On loopback that is a deliberate, documented trade — whoever is at the
+   * keyboard already has the keys. Over a tunnel it is a hole: a reading is the
+   * *oracle* the violation rule reads, and a violation moves the host's bond to
+   * the neighbours, so anyone who found the URL could make a flat's own agent
+   * sign 120 dB onto the public topic and redirect somebody's money. Network
+   * position was the only thing holding that shut, and a tunnel removes it.
+   *
+   * So: reached over a public host, this route demands the per-run share token
+   * that `pnpm share` generates and puts in the meter's link. That keeps the
+   * phone meter working without a wallet signature on a small screen, which is
+   * the whole point of sharing it. It is a demo-grade secret, not an identity —
+   * the principled fix is a wallet session per reading, and it is not this.
    */
-  async function postSamples(bodyText: string): Promise<unknown> {
+  async function postSamples(req: IncomingMessage, bodyText: string): Promise<unknown> {
+    if (viaPublicHost(req)) {
+      const expected = process.env["HUSH_SHARE_TOKEN"] ?? "";
+      const given = String(req.headers["x-hush-share"] ?? "");
+      if (!expected)
+        throw new HttpError(
+          403,
+          "meter readings are not accepted over a public host without a share token — start this with `pnpm share`",
+        );
+      // Same length every time and compared in full: this is a secret.
+      if (given.length !== expected.length || !timingSafeEqual(Buffer.from(given), Buffer.from(expected)))
+        throw new HttpError(403, "that share link is not valid for this run — open the /meter link `pnpm share` printed");
+    }
     const parsed = JSON.parse(bodyText) as { flat?: unknown; dealId?: unknown; samples?: unknown };
     const flat = String(parsed.flat ?? "");
     const dealId = String(parsed.dealId ?? "");
@@ -340,7 +376,7 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
           if (!sameSite(req)) throw new HttpError(403, "cross-origin");
           const text = await readBody(req);
           const routes: Record<string, () => Promise<unknown>> = {
-            "/api/samples": () => postSamples(text),
+            "/api/samples": () => postSamples(req, text),
             "/api/nonce": () => nonce(text),
             "/api/signin": () => signin(text),
             "/api/request": () => postRequest(req, text),
