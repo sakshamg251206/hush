@@ -174,6 +174,17 @@
   <section>
     <h2><span class="n">04</span>What we are not claiming</h2>
     <div class="note" style="margin-bottom:1rem">
+      <b>A valid signature is not permission.</b> This page checks that a message was signed by the
+      <span class="mono">hush.agent</span> key that ENS publishes for the name it claims to come from.
+      That proves <em>a flat in this building said it</em> — not that the flat was entitled to say it.
+      Nothing on the topic has a submit key, so anybody can post, and a flat could sign a nonsense
+      <span class="mono">SETTLED</span>. So the money claims above — the outcome badge, the amount held
+      in escrow, and every row in the payouts table — are built <b>only</b> from messages this browser
+      verified and whose body is well formed; anything else is shown struck through as rejected and
+      counted nowhere. The running daemon goes further and authorises each state transition separately
+      from authenticating it; this page does not reimplement that.
+    </div>
+    <div class="note" style="margin-bottom:1rem">
       <b>Signatures, not timestamps.</b> A live agent also rejects a message whose timestamp is more than
       five minutes from the consensus time that carried it, which is what stops an old valid message being
       replayed at it. This page is replaying history on purpose, so it checks the signature and the
@@ -223,9 +234,38 @@ const MINOR = 1e6; // hUSDC has 6 decimals
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
   ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-const short = (a) => (a && a.length > 12 ? a.slice(0, 6) + "…" + a.slice(-4) : a || "—");
+const trunc = (a) => { const t = String(a ?? ""); return t.length > 12 ? t.slice(0, 6) + "…" + t.slice(-4) : t || "—"; };
+/** Anything off the topic is attacker-controlled: escape on the way into HTML. */
+const short = (a) => esc(trunc(a));
 const usdc = (n) => (n / MINOR).toLocaleString(undefined, { maximumFractionDigits: 2 });
 const badge = (cls, text) => `<span class="badge ${cls}"><span class="dot"></span> ${esc(text)}</span>`;
+
+/**
+ * The topic has no submit key: anybody can post anything to it. Shape-check a
+ * message before rendering it, so one malformed body cannot take out the page.
+ * This mirrors packages/protocol/src/messages.ts, loosely — it only has to be
+ * strict enough that the renderer below can never throw.
+ */
+const str = (v) => typeof v === "string";
+const num = (v) => typeof v === "number" && Number.isFinite(v);
+const SHAPE = {
+  REQUEST: (b) => str(b.start) && str(b.end) && num(b.maxDb) && str(b.kind),
+  QUOTE: (b) => num(b.price) && str(b.reason),
+  COUNTER: (b) => b.price === undefined || num(b.price),
+  ACCEPT: (b) => num(b.price),
+  DECLINE: (b) => str(b.reason),
+  ESCROWED: (b) => str(b.escrowAccount) && num(b.amount) && num(b.bond) && str(b.scheduleId),
+  READING: (b) => num(b.avgDb) && num(b.maxDb) && num(b.n),
+  VIOLATION: (b) => str(b.rule) && num(b.penalty),
+  SETTLED: (b) => Array.isArray(b.payouts) && num(b.refund) &&
+    b.payouts.every((p) => p && str(p.to) && num(p.amount) && str(p.chain) && str(p.token) && str(p.tx)),
+  GUARDRAIL: (b) => str(b.rule) && str(b.decision),
+};
+const wellFormed = (m) => {
+  const f = SHAPE[m.type];
+  if (!f) return false;
+  try { return m.body && typeof m.body === "object" && f(m.body) === true; } catch { return false; }
+};
 
 /** Deterministic JSON — must match packages/protocol/src/sign.ts byte for byte. */
 function canonical(v) {
@@ -261,7 +301,7 @@ async function loadEns() {
     <dl style="margin-top:0.7rem">
       <div class="rec"><dt>hush.flats</dt><dd class="mono">${esc(flatsRec)}</dd></div>
       <div class="rec"><dt>hush.topic</dt><dd><a class="mono" rel="noreferrer"
-        href="https://hashscan.io/testnet/topic/${esc(topic || "")}">${esc(topic || "—")} ↗</a></dd></div>
+        href="https://hashscan.io/testnet/topic/${encodeURIComponent(topic || "")}">${esc(topic || "—")} ↗</a></dd></div>
       <div class="rec"><dt>hush.rules</dt><dd class="mono">max ${esc(r.maxDb ?? "?")} dB${
         r.curfew ? ` · curfew ${esc(r.curfew)}` : ""}${r.tz ? ` · ${esc(r.tz)}` : ""}</dd></div>
     </dl>`;
@@ -348,10 +388,13 @@ async function loadTopic(topic, agentByName) {
         const signer = await recoverMessageAddress({ message: key, signature: sig });
         verdict = getAddress(signer) === getAddress(expected)
           ? { ok: true, why: "signature matches hush.agent" }
-          : { ok: false, why: `signed by ${short(signer)}, ENS says ${short(expected)}` };
+          : { ok: false, why: `signed by ${trunc(signer)}, ENS says ${trunc(expected)}` };
       } catch { verdict = { ok: false, why: "signature unrecoverable" }; }
     }
-    msgs.push({ ...parsed, seq: m.sequence_number, verdict });
+    const shaped = wellFormed(parsed);
+    if (verdict.ok && !shaped) verdict = { ok: false, why: "signed, but the body is malformed" };
+    // `trusted` is the only flag the money claims below are allowed to read.
+    msgs.push({ ...parsed, seq: m.sequence_number, verdict, trusted: verdict.ok && shaped });
   }
 
   // group into deals, newest first
@@ -362,7 +405,7 @@ async function loadTopic(topic, agentByName) {
   }
   const deals = [...byDeal.entries()].sort((a, b) => b[1][0].seq - a[1][0].seq);
 
-  const line = (m) => {
+  const lineInner = (m) => {
     const b = m.body || {};
     switch (m.type) {
       case "REQUEST": return `wants ${esc(b.kind)} ${esc((b.start||"").slice(11,16))}–${
@@ -374,7 +417,7 @@ async function loadTopic(topic, agentByName) {
         b.end ? ` ending ${esc(b.end.slice(11,16))}` : ""}`;
       case "ACCEPT": return `accepts at <b>${usdc(b.price)}</b> hUSDC`;
       case "DECLINE": return `declines — “${esc(b.reason)}”`;
-      case "ESCROWED": return `escrowed <b>${usdc(b.amount)}</b> + ${usdc(b.bond)} bond in <a class="mono" rel="noreferrer" href="https://hashscan.io/testnet/account/${esc(b.escrowAccount)}">${esc(b.escrowAccount)}</a>, settling via schedule <a class="mono" rel="noreferrer" href="https://hashscan.io/testnet/schedule/${esc(b.scheduleId)}">${esc(b.scheduleId)}</a>`;
+      case "ESCROWED": return `escrowed <b>${usdc(b.amount)}</b> + ${usdc(b.bond)} bond in <a class="mono" rel="noreferrer" href="https://hashscan.io/testnet/account/${encodeURIComponent(b.escrowAccount)}">${esc(b.escrowAccount)}</a>, settling via schedule <a class="mono" rel="noreferrer" href="https://hashscan.io/testnet/schedule/${encodeURIComponent(b.scheduleId)}">${esc(b.scheduleId)}</a>`;
       case "READING": return `metered <b>${esc(b.avgDb)} dB</b> avg, ${esc(b.maxDb)} dB peak over ${
         esc(b.n)} samples <span class="mono" style="color:var(--muted);font-size:0.75rem">${esc((b.hash||"").slice(0,10))}…</span>`;
       case "VIOLATION": return `<b style="color:var(--noise)">violation</b> — ${esc(b.rule)}; bond of ${
@@ -387,13 +430,21 @@ async function loadTopic(topic, agentByName) {
       default: return esc(JSON.stringify(b).slice(0, 140));
     }
   };
+  const line = (m) => {
+    if (!wellFormed(m)) return `<span style="color:var(--noise)">unreadable body — not counted</span>`;
+    try { return lineInner(m); }
+    catch { return `<span style="color:var(--noise)">unrenderable — not counted</span>`; }
+  };
 
   $("deals").className = "";
   $("deals").innerHTML = deals.slice(0, 12).map(([id, ms], i) => {
-    const settled = ms.find((m) => m.type === "SETTLED");
-    const broke = ms.some((m) => m.type === "VIOLATION");
-    const esc_ = ms.find((m) => m.type === "ESCROWED");
-    const good = ms.filter((m) => m.verdict.ok).length;
+    // Only a message this browser verified may make a claim about money.
+    const tr = ms.filter((m) => m.trusted);
+    const settled = tr.find((m) => m.type === "SETTLED");
+    const broke = tr.some((m) => m.type === "VIOLATION");
+    const esc_ = tr.find((m) => m.type === "ESCROWED");
+    const good = tr.length;
+    const bad = ms.length - good;
     const outcome = settled
       ? (broke ? `<span class="badge bad"><span class="dot"></span> deal broken, bond re-split</span>`
                : `<span class="badge live"><span class="dot"></span> kept and settled</span>`)
@@ -404,6 +455,7 @@ async function loadTopic(topic, agentByName) {
         ${outcome}
         <span class="grow"></span>
         <span class="meta">${ms.length} messages · <span class="ok">${good} verified</span>${
+          bad ? ` · <span class="no">${bad} rejected</span>` : ""}${
           esc_ ? ` · ${usdc(esc_.body.amount + esc_.body.bond)} hUSDC held` : ""}</span>
       </summary>
       <div class="msgs">${ms.map((m) => `
@@ -420,11 +472,11 @@ async function loadTopic(topic, agentByName) {
   // ── payouts table ───────────────────────────────────────────────────────
   const rows = [];
   for (const [id, ms] of deals) {
-    const s = ms.find((m) => m.type === "SETTLED");
+    const s = ms.find((m) => m.type === "SETTLED" && m.trusted);
     if (!s) continue;
     for (const p of s.body.payouts) {
       if (!p.amount) continue;
-      rows.push({ id, ...p, broke: ms.some((m) => m.type === "VIOLATION") });
+      rows.push({ id, ...p, broke: ms.some((m) => m.type === "VIOLATION" && m.trusted) });
     }
   }
   $("payouts").className = "panel";
@@ -433,14 +485,14 @@ async function loadTopic(topic, agentByName) {
     <tbody>${rows.slice(0, 24).map((r) => `<tr>
       <td class="mono" style="font-size:0.78rem">${esc(r.id)}${
         r.broke ? ` <span style="color:var(--noise)">⚑</span>` : ""}</td>
-      <td>${esc(r.to)}</td>
+      <td>${esc(String(r.to))}</td>
       <td>${r.chain === "sepolia"
         ? `<span class="tag eth">Uniswap v4 → Sepolia</span>`
         : `<span class="tag">Hedera</span>`}</td>
-      <td class="num">${usdc(r.amount)} ${esc(r.token)}</td>
+      <td class="num">${usdc(r.amount)} ${esc(String(r.token))}</td>
       <td><a class="mono" style="font-size:0.78rem" rel="noreferrer" href="${
-        r.chain === "sepolia" ? `https://sepolia.etherscan.io/tx/${esc(r.tx)}`
-                             : `https://hashscan.io/testnet/transaction/${esc(r.tx)}`
+        r.chain === "sepolia" ? `https://sepolia.etherscan.io/tx/${encodeURIComponent(String(r.tx))}`
+                             : `https://hashscan.io/testnet/transaction/${encodeURIComponent(String(r.tx))}`
       }">${short(r.tx)} ↗</a></td></tr>`).join("")}</tbody></table>
     <div class="src">⚑ marks a deal the host broke: the pending schedule was deleted before expiry and
       replaced with one that moves the bond to the flats that were actually disturbed.</div>`
