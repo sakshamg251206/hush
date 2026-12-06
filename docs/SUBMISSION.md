@@ -127,3 +127,89 @@ available today.
   item in the judges' block.
 - Optional: replace the `TODO(prize text)` blocks in `docs/TRACKS.md` from the signed-in prizes
   page. That file is for us, not the judges.
+
+---
+
+# Uniswap Developer Feedback Form — answers to paste
+
+Form: <https://developers.uniswap.org/hackathon-feedback>
+
+The exact fields vary, but it always asks who you are, what you built, what hurt, and for the
+`FEEDBACK.md` link. Paste from here; every claim below is already evidenced in `FEEDBACK.md`.
+
+**Project / event**
+
+```
+HUSH — ETHGlobal Agentic Markets (Dec 2026)
+```
+
+**Repo**
+
+```
+https://github.com/sakshamg251206/hush
+```
+
+**Link to FEEDBACK.md** — the field the prize actually requires
+
+```
+https://github.com/sakshamg251206/hush/blob/master/FEEDBACK.md
+```
+
+**Which part of Uniswap did you use?**
+
+```
+Uniswap v4 on Sepolia — PoolManager, PositionManager, StateView, V4Quoter, and swaps through
+Universal Router + Permit2. v3 is not deployed on Sepolia, so v4 was the only option. We deploy our
+own ERC-20, initialise a hookless hUSDC/ETH pool, seed liquidity, and swap on the settlement path of
+the app: a user whose ENS text record asks to be paid in ETH is paid by swapping hUSDC -> ETH, with
+TAKE(currencyOut, recipient, OPEN_DELTA) delivering straight to the ENS-resolved address.
+```
+
+**What was confusing, missing or hard?** (the main box — this is the one they score)
+
+```
+1. docs.uniswap.org is broken for v4. Every v4 contract-reference and quickstart URL 301s to
+   developers.uniswap.org and then 404s, or dumps you on /docs/protocols/overview. Dead at the time
+   of writing: .../v4/quickstart/swap/universal-router, .../v4/reference/periphery/lens/V4Quoter,
+   .../v4/reference/periphery/lens/StateView, .../v4/quickstart/swap/quoting. We built the entire
+   integration from the v4-core / v4-periphery / universal-router Solidity sources on GitHub. For a
+   protocol whose integration story IS its docs, this is the one to fix first.
+
+2. The SDK's default encoder targets an older router than the one deployed. Universal Router 2.1.2
+   on Sepolia requires a six-field IV4Router.ExactInputSingleParams including minHopPriceX36. The
+   SDK's default encoding omits it, so calls revert against the deployed router. We had to encode
+   the command bytes by hand.
+
+3. A wrong struct layout can silently appear to work. Mis-encoded params do not always revert
+   loudly; you can get a transaction that succeeds and moves nothing like what you intended. A
+   decoder or a strict ABI in the docs would have saved hours.
+
+4. quoteExactInputSingle is nonpayable and revert-based, and nothing says so where you need it. It
+   is a state-changing call you must simulate, not a view call. Every integration guide should lead
+   with that.
+
+5. Nothing states loudly that currency0 < currency1 ordering is the caller's job. Get it wrong and
+   the pool id you compute is simply a different, non-existent pool.
+
+6. minHopPriceX36's semantics exist only in source comments. There is no prose anywhere explaining
+   what value is safe to pass.
+
+What went well: v4's singleton PoolManager plus the flash-accounting settle/take model is genuinely
+nicer to integrate against once understood, and OPEN_DELTA letting the router pay a third-party
+recipient directly meant our settlement never has to hold user funds in an intermediate account.
+
+Full write-up with code and evidence:
+https://github.com/sakshamg251206/hush/blob/master/FEEDBACK.md
+```
+
+**What would you improve?**
+
+```
+Fix the v4 doc redirects first — everything else is downstream of that. Then publish the deployed
+router's exact ExactInputSingleParams ABI per chain and version, so the SDK and the deployment
+cannot silently disagree. Add one honest end-to-end viem example of a v4 exact-input swap through
+Universal Router with a third-party recipient; that example does not exist today and it is the most
+common thing an app actually needs.
+```
+
+**After submitting:** tick it in `docs/TRACKS.md`.
