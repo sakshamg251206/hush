@@ -181,7 +181,7 @@ any submission filed before the deadline even if incomplete, so **file early and
       does hashscan.io's own root, because it is a client-side app.** Every entity was checked
       against the mirror node (all 200) and three were loaded in a real browser: the topic, the
       token, and schedule `0.0.11752714`, which renders **EXECUTED**. Do not "fix" these links.
-- [ ] Video **2–4 min, not sped up** — see `docs/VIDEO.md`
+- [x] Video recorded and submitted (6 Dec) — script in `docs/SCRIPT-5MIN.md`
 - [ ] Uniswap Developer Feedback **form** (separate from `FEEDBACK.md`)
 - [ ] Submitted on ETHGlobal, entered for: Hedera *Smartest DeFi Agent*, ENS *both* sub-prizes,
       Uniswap *Build with Uniswap*
@@ -273,8 +273,10 @@ compensation" would be the kind of stretch a judge notices.
 
 ### What is owed by a human, not by the code
 
+Paste-ready text for every one of these is in **`docs/SUBMISSION.md`**.
+
 1. **Read the prize page in a signed-in browser** and replace every `TODO(prize text)` and every
-   unverified amount in this file.
+   unverified amount in this file. This file is for us, not for judges — lowest priority.
 2. **Submit the Uniswap Developer Feedback Form.** `FEEDBACK.md` exists; the form is a separate
    requirement and is unticked.
 3. **Decide the Hedera track** against the actual pool, using the two sections above.
