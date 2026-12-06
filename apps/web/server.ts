@@ -47,6 +47,12 @@ export type Control = {
   pending(): { dealId: string; flat: string; detail: string; at: number }[];
   approve(dealId: string, flat: string): Promise<boolean>;
   decline(dealId: string, flat: string): boolean;
+  /**
+   * Preview only (`pnpm web:preview`): make this wallet the sample owner of a
+   * flat so the sign-in can be tried with any wallet. The live daemon never
+   * provides it, and the route below does not exist without it.
+   */
+  previewClaim?(address: string): { flat: string };
   /** Public terms of every flat in the building, from ENS. Drives the whole UI. */
   flats(): Promise<
     {
@@ -412,6 +418,12 @@ export function startWeb(deps: WebDeps): { close(): void; url: string } {
             "/api/nonce": () => nonce(text),
             "/api/signin": () => signin(text),
             "/api/request": () => postRequest(req, text),
+            "/api/preview/claim": async () => {
+              if (!deps.preview || !control?.previewClaim) throw new HttpError(404, "not found");
+              const { address } = parse(text, ["address"]);
+              if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new HttpError(400, "address must be an EVM address");
+              return control.previewClaim(address);
+            },
             "/api/signout": async () => {
               const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
               if (token) sessions.delete(token);

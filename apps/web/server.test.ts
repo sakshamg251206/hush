@@ -366,3 +366,11 @@ describe("the app's own files and session endpoints", () => {
     expect(r.body).toContain("cross-origin");
   });
 });
+
+describe("preview-only routes", () => {
+  it("has no /api/preview/claim on a real daemon", async () => {
+    const { port } = serve();
+    const r = await send(port, { path: "/api/preview/claim", headers: { host: `localhost:${port}` }, body: JSON.stringify({ address: "0x" + "33".repeat(20) }) });
+    expect(r.status).toBe(404);
+  });
+});

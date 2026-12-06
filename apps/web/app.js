@@ -194,10 +194,19 @@ async function connect(fromApp) {
     const [address] = await eth.request({ method: "eth_requestAccounts" });
     setSteps(2);
     gateSay(`Looking up which flat ENS says ${short(address)} owns…`);
-    const mine = S.flats.filter((f) => f.owner && f.owner.toLowerCase() === address.toLowerCase());
+    // Re-read ENS now, not at page load: a `pnpm claim` made a minute ago must count.
+    S.flats = await getJson("/api/flats").catch(() => S.flats);
+    let mine = S.flats.filter((f) => f.owner && f.owner.toLowerCase() === address.toLowerCase());
+    if (!mine.length && S.ctx.preview) {
+      // Preview has no chain: lend this wallet a sample flat so sign-in can be tried.
+      const { flat: lent } = await api("/api/preview/claim", { address });
+      S.flats = await getJson("/api/flats");
+      mine = S.flats.filter((f) => f.name === lent);
+      toast(`Preview: ${lent} is lent to this wallet. On the live app, ENS decides.`);
+    }
     if (!mine.length) {
       setSteps(2);
-      say(`ENS says no flat in ${S.ctx.building} is owned by ${short(address)}. Claim one with: pnpm claim <flat> ${address}`, "bad");
+      say(`ENS says no flat in ${S.ctx.building} is owned by ${short(address)}. Its owner must run: pnpm claim <flat> ${address} — then wait a minute and connect again.`, "bad");
       return;
     }
     const target = mine.find((f) => f.hosted) ?? mine[0];

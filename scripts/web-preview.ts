@@ -129,7 +129,9 @@ function meter(dealId: string, flat: string, startIso: string, levels: number[])
   night(id, "502", start, end, 75, m, "settled");
 }
 
-const owner = (process.env["HUSH_PREVIEW_OWNER"] ?? "0xb963000000000000000000000000000000000186c").slice(0, 42);
+// Whichever wallet connects first is made 502's owner (see previewClaim below),
+// so this is only a starting value. HUSH_PREVIEW_OWNER still pins one.
+let owner: string | undefined = process.env["HUSH_PREVIEW_OWNER"]?.trim() || undefined;
 const profile = (label: string, p: Partial<Record<string, unknown>>): Record<string, unknown> => ({
   name: n(label),
   agent: `0x${label.padStart(4, "0").repeat(10)}`,
@@ -144,7 +146,7 @@ const profile = (label: string, p: Partial<Record<string, unknown>>): Record<str
   ...p,
 });
 const flats = [
-  { label: "502", p: profile("502", { floor: u(80), rep: { deals: 2, kept: 1, violations: 1 }, owner }) },
+  { label: "502", p: profile("502", { floor: u(80), rep: { deals: 2, kept: 1, violations: 1 } }) },
   { label: "402", p: profile("402", { floor: u(150), ceiling: u(800), dnd: ["2026-12-07", "2026-12-08"], payout: { chain: "sepolia", token: "ETH" }, rep: { deals: 2, kept: 2, violations: 0 }, agent: "0x3BAAE535CA4c2B5b47Db42f29b968e2bA933c3B4" }) },
   { label: "302", p: profile("302", { floor: u(50), quiet: { weekday: "22:30-07:00", weekend: "00:30-09:00" }, rep: { deals: 1, kept: 1, violations: 0 } }) },
   { label: "301", p: profile("301", { floor: u(120), quiet: { weekday: "21:30-06:00", weekend: "23:00-08:00" }, rep: { deals: 1, kept: 1, violations: 0 } }) },
@@ -165,7 +167,16 @@ const control: Control = {
   pending: () => pending,
   approve: async (dealId) => { pending.splice(0, pending.length, ...pending.filter((p) => p.dealId !== dealId)); return true; },
   decline: (dealId) => { pending.splice(0, pending.length, ...pending.filter((p) => p.dealId !== dealId)); return true; },
-  flats: async () => flats.map((f) => ({ name: n(f.label), label: f.label, owner: f.p["owner"] as string | undefined, hosted: true, profile: f.p })),
+  previewClaim: (address) => {
+    owner = address;
+    console.log(`preview: ${address} is now the sample owner of ${n("502")}`);
+    return { flat: n("502") };
+  },
+  flats: async () =>
+    flats.map((f) => {
+      const o = f.label === "502" ? owner : (f.p["owner"] as string | undefined);
+      return { name: n(f.label), label: f.label, owner: o, hosted: true, profile: o ? { ...f.p, owner: o } : f.p };
+    }),
 };
 
 const store = {
@@ -178,4 +189,4 @@ const store = {
 process.env["HUSH_HTS_TOKEN_ID"] ??= "0.0.11733952";
 process.env["HUSH_V4_POOL_ID"] ??= "0xe8c92ce476674868c0ec7182d5096a063830e758c2e7d0101b212b07845bae35";
 startWeb({ store, bus: {} as Bus, control, building: B, topicId: TOPIC, preview: true });
-console.log(`preview: sample data from two live nights; sign in with the wallet ${owner} (owner of 502), or set HUSH_PREVIEW_OWNER`);
+console.log(`preview: sample data from two live nights. Connect any wallet — it becomes the sample owner of ${n("502")}.`);
