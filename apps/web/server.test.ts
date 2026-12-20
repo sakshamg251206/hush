@@ -199,11 +199,19 @@ describe("meter readings over a public host", () => {
     },
   } as unknown as Bus;
 
+  // postSamples signs each window with the flat's agent key, read from the
+  // environment. Without this the "accepts" cases only passed on a machine whose
+  // .env held a real key for flat 402, and failed on a fresh clone and in CI.
+  // The bus is a stub, so this throwaway key never signs anything real.
+  const AGENT_KEY_VAR = "HUSH_AGENT_402_PK";
+  const realAgentKey = process.env[AGENT_KEY_VAR];
+
   const serveMeter = (
     publicHost?: string,
     token?: string,
     bind?: string,
   ): { port: number } => {
+    process.env[AGENT_KEY_VAR] = `0x${"11".repeat(32)}`;
     if (publicHost === undefined) delete process.env["HUSH_PUBLIC_HOST"];
     else process.env["HUSH_PUBLIC_HOST"] = publicHost;
     if (token === undefined) delete process.env["HUSH_SHARE_TOKEN"];
@@ -230,6 +238,8 @@ describe("meter readings over a public host", () => {
   afterEach(() => {
     published.length = 0;
     delete process.env["HUSH_SHARE_TOKEN"];
+    if (realAgentKey === undefined) delete process.env[AGENT_KEY_VAR];
+    else process.env[AGENT_KEY_VAR] = realAgentKey;
   });
 
   it("refuses a reading over a public host when no share token exists", async () => {
