@@ -1,7 +1,7 @@
 # HUSH — neighbours' agents negotiate noise
 
 ![testnets only](https://img.shields.io/badge/chains-Hedera%20testnet%20%C2%B7%20Sepolia-blue)
-![tests](https://img.shields.io/badge/tests-366%20passing-brightgreen)
+[![CI](https://github.com/sakshamg251206/hush/actions/workflows/ci.yml/badge.svg)](https://github.com/sakshamg251206/hush/actions/workflows/ci.yml)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 ![no mainnet keys](https://img.shields.io/badge/mainnet%20keys-none-lightgrey)
 
